@@ -1,0 +1,45 @@
+server:
+  host: "0.0.0.0"
+  port: 8080
+  static_dir: "./static"
+  debug: false
+
+database:
+  type: sqlite           # sqlite or mariadb
+  sqlite_path: "./data/license.db"
+
+  # MariaDB/MySQL settings (used when type: mariadb)
+  # db_host: "localhost"
+  # db_port: 3306
+  # db_user: "license_server"
+  # db_password: "changeme"
+  # db_name: "license_server"
+  # pool_size: 10
+
+oauth:
+  discovery_url: "https://your-idp.example.com/.well-known/openid-configuration"
+  client_id: "license-server"
+  client_secret: "your-client-secret"
+  redirect_uri: "https://your-domain.example.com/api/v1/auth/callback"
+  scopes: "openid profile email groups"
+  groups_claim: "groups"
+  admin_group: "license-admins"
+  group_admin_suffix: "-admin"
+
+jwt:
+  key_source: jwks      # jwks, pem_file, or secret
+  jwks_url: "https://your-idp.example.com/.well-known/jwks.json"
+  issuer: "https://your-idp.example.com"
+  audience: "license-server"
+  algorithms:
+    - RS256
+  jwks_refresh_interval_seconds: 3600
+
+  # PEM file key source (used when key_source: pem_file)
+  # pem_file: "/etc/license_server/jwt_public.pem"
+
+  # Shared secret key source (used when key_source: secret)
+  # secret: "your-hmac-secret"
+
+free_quota:
+  monthly_reset_day: 1

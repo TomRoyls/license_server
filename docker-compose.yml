@@ -1,0 +1,49 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      LS_DB_TYPE: mariadb
+      LS_DB_HOST: db
+      LS_DB_PORT: "3306"
+      LS_DB_USER: license_server
+      LS_DB_PASSWORD: "${DB_PASSWORD:-changeme}"
+      LS_DB_NAME: license_server
+      LS_OAUTH_DISCOVERY_URL: "${OAUTH_DISCOVERY_URL}"
+      LS_OAUTH_CLIENT_ID: "${OAUTH_CLIENT_ID}"
+      LS_OAUTH_CLIENT_SECRET: "${OAUTH_CLIENT_SECRET}"
+      LS_OAUTH_REDIRECT_URI: "${OAUTH_REDIRECT_URI}"
+      LS_JWT_KEY_SOURCE: jwks
+      LS_JWT_JWKS_URL: "${JWT_JWKS_URL}"
+      LS_JWT_ISSUER: "${JWT_ISSUER}"
+      LS_JWT_AUDIENCE: "${JWT_AUDIENCE:-license-server}"
+      LS_SERVER_HOST: "0.0.0.0"
+      LS_SERVER_PORT: "8080"
+      LS_STATIC_DIR: "/app/static"
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:-rootpassword}"
+      MARIADB_DATABASE: license_server
+      MARIADB_USER: license_server
+      MARIADB_PASSWORD: "${DB_PASSWORD:-changeme}"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  app_data:
+  db_data:

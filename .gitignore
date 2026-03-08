@@ -1,0 +1,42 @@
+# Build artifacts
+build/
+backend/build/
+frontend/dist/
+frontend/node_modules/
+*.o
+*.a
+*.so
+*.dylib
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.kate-swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Config with secrets
+config.yml
+.env
+
+# Database files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Logs
+*.log
+
+# Docker volumes
+data/

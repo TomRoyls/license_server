@@ -1,0 +1,493 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { getQueryParam } from '../router';
+  import { canAccessLicenses } from '../stores';
+  import { licensesApi, appsApi, groupsApi, ApiError } from '../api';
+  import type { License, App, Group, LicenseType, OwnerType, ResetPeriod } from '../types';
+
+  let licenses = $state<License[]>([]);
+  let apps = $state<App[]>([]);
+  let groups = $state<Group[]>([]);
+  let loading = $state(true);
+  let error = $state<string | null>(null);
+
+  let showCreateModal = $state(false);
+  let showDeleteModal = $state(false);
+  let showDeactivateModal = $state(false);
+  let deleteTargetId = $state<number | null>(null);
+  let deactivateTargetId = $state<number | null>(null);
+
+  let selectedApps = $state<number[]>([]);
+  let saving = $state(false);
+
+  let formData = $state({
+    name: '',
+    license_type: 'subscription' as LicenseType,
+    owner_type: 'user' as OwnerType,
+    owner_id: 0,
+    app_ids: [] as number[],
+    start_date: '',
+    end_date: '',
+    seats: 1,
+    is_floating: false,
+    initial_balance: 0,
+    amount: 0,
+    reset_period: 'monthly' as ResetPeriod,
+  });
+
+  onMount(async () => {
+    if (!canAccessLicenses()) {
+      alert('Access denied');
+      return;
+    }
+    await loadData();
+  });
+
+  async function loadData() {
+    loading = true;
+    error = null;
+    try {
+      const appIdParam = getQueryParam('app_id');
+      const appId = appIdParam ? parseInt(appIdParam, 10) : undefined;
+      [licenses, apps, groups] = await Promise.all([
+        licensesApi.list(appId),
+        appsApi.list(),
+        groupsApi.list(),
+      ]);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        error = e.message;
+      } else {
+        error = 'Failed to load data';
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  function toggleApp(appId: number) {
+    if (formData.app_ids.includes(appId)) {
+      formData.app_ids = formData.app_ids.filter(id => id !== appId);
+    } else {
+      formData.app_ids = [...formData.app_ids, appId];
+    }
+  }
+
+  function openCreateModal() {
+    formData = {
+      name: '',
+      license_type: 'subscription',
+      owner_type: 'user',
+      owner_id: 0,
+      app_ids: [],
+      start_date: '',
+      end_date: '',
+      seats: 1,
+      is_floating: false,
+      initial_balance: 0,
+      amount: 0,
+      reset_period: 'monthly',
+    };
+    showCreateModal = true;
+  }
+
+  async function createLicense() {
+    if (formData.app_ids.length === 0) {
+      alert('Please select at least one app');
+      return;
+    }
+    saving = true;
+    try {
+      await licensesApi.create(formData);
+      showCreateModal = false;
+      await loadData();
+    } catch (e) {
+      alert('Failed to create license: ' + (e instanceof Error ? e.message : 'Unknown error'));
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function deactivateLicense(id: number) {
+    deactivateTargetId = id;
+    saving = true;
+    try {
+      await licensesApi.deactivate(id);
+      showDeactivateModal = false;
+      deactivateTargetId = null;
+      await loadData();
+    } catch (e) {
+      alert('Failed to deactivate license: ' + (e instanceof Error ? e.message : 'Unknown error'));
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function deleteLicense(id: number) {
+    deleteTargetId = id;
+    saving = true;
+    try {
+      await licensesApi.delete(id);
+      showDeleteModal = false;
+      deleteTargetId = null;
+      await loadData();
+    } catch (e) {
+      alert('Failed to delete license: ' + (e instanceof Error ? e.message : 'Unknown error'));
+    } finally {
+      saving = false;
+    }
+  }
+
+  function getLicenseTypeLabel(type: string) {
+    const labels: Record<string, string> = {
+      subscription: 'Subscription',
+      perpetual: 'Perpetual',
+      addon: 'Add-on',
+      token: 'Token',
+      free_quota: 'Free Quota',
+    };
+    return labels[type] || type;
+  }
+</script>
+
+<div class="licenses-page">
+  <div class="header">
+    <h1>Licenses</h1>
+    <button onclick={openCreateModal}>Create License</button>
+  </div>
+
+  {#if error}
+    <div class="error">{error}</div>
+  {/if}
+
+  {#if loading}
+    <p>Loading...</p>
+  {:else}
+    <div class="license-list">
+      {#each licenses as license}
+        <div class="license-card">
+          <div class="license-info">
+            <h3>{license.name}</h3>
+            <p class="type">{getLicenseTypeLabel(license.license_type)}</p>
+            <p class="owner">{license.owner_type}: {license.owner_id}</p>
+            <div class="apps">
+              {#each license.apps as app}
+                <span class="app-tag">{app.name}</span>
+              {/each}
+            </div>
+            {#if !license.active}
+              <span class="badge inactive">Inactive</span>
+            {/if}
+          </div>
+          <div class="license-actions">
+            <button onclick={() => { deactivateTargetId = license.id; showDeactivateModal = true; }} disabled={!license.active}>Deactivate</button>
+            <button onclick={() => { deleteTargetId = license.id; showDeleteModal = true; }} class="danger">Delete</button>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+{#if showCreateModal}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h2>Create License</h2>
+      <form onsubmit={(e) => { e.preventDefault(); createLicense(); }}>
+        <div class="form-group">
+          <label>Name</label>
+          <input type="text" bind:value={formData.name} required />
+        </div>
+        <div class="form-group">
+          <label>License Type</label>
+          <select bind:value={formData.license_type}>
+            <option value="subscription">Subscription</option>
+            <option value="perpetual">Perpetual</option>
+            <option value="addon">Add-on</option>
+            <option value="token">Token</option>
+            <option value="free_quota">Free Quota</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Owner Type</label>
+          <select bind:value={formData.owner_type}>
+            <option value="user">User</option>
+            <option value="group">Group</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Owner ID</label>
+          <input type="number" bind:value={formData.owner_id} required />
+        </div>
+        <div class="form-group">
+          <label>Apps</label>
+          <div class="app-select">
+            {#each apps as app}
+              <label class="checkbox-label">
+                <input type="checkbox" checked={formData.app_ids.includes(app.id)} onchange={() => toggleApp(app.id)} />
+                {app.name}
+              </label>
+            {/each}
+          </div>
+        </div>
+
+        {#if formData.license_type === 'subscription'}
+          <div class="form-section">
+            <h4>Subscription Details</h4>
+            <div class="form-group">
+              <label>Start Date</label>
+              <input type="date" bind:value={formData.start_date} />
+            </div>
+            <div class="form-group">
+              <label>End Date</label>
+              <input type="date" bind:value={formData.end_date} />
+            </div>
+            <div class="form-group">
+              <label>Seats</label>
+              <input type="number" bind:value={formData.seats} min="1" />
+            </div>
+            <div class="form-group">
+              <label>
+                <input type="checkbox" bind:checked={formData.is_floating} />
+                Floating License
+              </label>
+            </div>
+          </div>
+        {/if}
+
+        {#if formData.license_type === 'token'}
+          <div class="form-section">
+            <h4>Token Details</h4>
+            <div class="form-group">
+              <label>Initial Balance</label>
+              <input type="number" bind:value={formData.initial_balance} min="0" />
+            </div>
+          </div>
+        {/if}
+
+        {#if formData.license_type === 'free_quota'}
+          <div class="form-section">
+            <h4>Free Quota Details</h4>
+            <div class="form-group">
+              <label>Amount</label>
+              <input type="number" bind:value={formData.amount} min="0" />
+            </div>
+            <div class="form-group">
+              <label>Reset Period</label>
+              <select bind:value={formData.reset_period}>
+                <option value="monthly">Monthly</option>
+                <option value="annually">Annually</option>
+                <option value="never">Never</option>
+              </select>
+            </div>
+          </div>
+        {/if}
+
+        <div class="form-actions">
+          <button type="button" onclick={() => showCreateModal = false} disabled={saving}>Cancel</button>
+          <button type="submit" disabled={saving}>{saving ? 'Creating...' : 'Create'}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if showDeactivateModal}
+  <div class="modal-backdrop">
+    <div class="modal modal-small">
+      <h2>Confirm Deactivate</h2>
+      <p>Are you sure you want to deactivate this license? The license will be marked as inactive.</p>
+      <div class="form-actions">
+        <button onclick={() => showDeactivateModal = false} disabled={saving}>Cancel</button>
+        <button onclick={() => deactivateLicense(deactivateTargetId || 0)} disabled={saving}>{saving ? 'Deactivating...' : 'Deactivate'}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if showDeleteModal}
+  <div class="modal-backdrop">
+    <div class="modal modal-small">
+      <h2>Confirm Delete</h2>
+      <p>Are you sure you want to delete this license? This action cannot be undone.</p>
+      <div class="form-actions">
+        <button onclick={() => showDeleteModal = false} disabled={saving}>Cancel</button>
+        <button onclick={() => deleteLicense(deleteTargetId || 0)} disabled={saving} class="danger">{saving ? 'Deleting...' : 'Delete'}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .licenses-page {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+  }
+
+  .header h1 {
+    margin: 0;
+  }
+
+  .error {
+    padding: 1rem;
+    background: var(--danger);
+    color: var(--danger-foreground);
+    border-radius: 0.25rem;
+    margin-bottom: 1rem;
+  }
+
+  .license-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+    gap: 1rem;
+  }
+
+  .license-card {
+    padding: 1.5rem;
+    border-radius: 0.5rem;
+    background: var(--card);
+    border: 1px solid var(--muted);
+  }
+
+  .license-card h3 {
+    margin: 0 0 0.25rem 0;
+  }
+
+  .type {
+    color: var(--muted-foreground);
+    margin: 0 0 0.25rem 0;
+  }
+
+  .owner {
+    color: var(--muted-foreground);
+    margin: 0 0 0.5rem 0;
+  }
+
+  .apps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .app-tag {
+    background: var(--muted);
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+  }
+
+  .badge.inactive {
+    background: var(--warning);
+    color: var(--warning-foreground);
+  }
+
+  .license-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+    overflow-y: auto;
+  }
+
+  .modal {
+    background: var(--card);
+    padding: 1.5rem;
+    border-radius: 0.5rem;
+    max-width: 600px;
+    width: 90%;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .modal-small {
+    max-width: 400px;
+  }
+
+  .modal h2 {
+    margin: 0 0 1rem 0;
+  }
+
+  .form-group {
+    margin-bottom: 1rem;
+  }
+
+  .form-group label {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-weight: 500;
+  }
+
+  .form-group input,
+  .form-group select {
+    width: 100%;
+    padding: 0.5rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.25rem;
+    font-family: inherit;
+  }
+
+  .form-section {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    background: var(--faint);
+    border-radius: 0.25rem;
+  }
+
+  .form-section h4 {
+    margin: 0 0 1rem 0;
+  }
+
+  .app-select {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-height: 200px;
+    overflow-y: auto;
+    padding: 0.5rem;
+    border: 1px solid var(--muted);
+    border-radius: 0.25rem;
+  }
+
+  .checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: normal;
+  }
+
+  .form-actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    margin-top: 1.5rem;
+  }
+
+  .danger {
+    background: var(--danger);
+    color: var(--danger-foreground);
+  }
+</style>

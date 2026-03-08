@@ -1,0 +1,95 @@
+import type {
+  User,
+  App,
+  License,
+  Group,
+  LoginResponse,
+  CreateAppRequest,
+  UpdateAppRequest,
+  CreateLicenseRequest,
+  CreateGroupRequest,
+  AssignLicenseRequest,
+} from './types';
+
+const API_BASE = '/api/v1';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const url = `${API_BASE}${endpoint}`;
+  const response = await fetch(url, {
+    ...options,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+  if (response.status === 401) {
+    // Redirect to login on 401
+    window.location.hash = '#/login';
+    throw new ApiError(401, 'Unauthorized');
+  }
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new ApiError(response.status, error || 'Request failed');
+  }
+
+  return response.json();
+}
+
+// Auth endpoints
+export const authApi = {
+  getLoginUrl: () => request<LoginResponse>('/auth/login'),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  getMe: () => request<User>('/auth/me'),
+};
+
+// Apps endpoints
+export const appsApi = {
+  list: () => request<App[]>('/apps'),
+  get: (id: number) => request<App>(`/apps/${id}`),
+  create: (data: CreateAppRequest) =>
+    request<App>('/apps', { method: 'POST', body: JSON.stringify(data) }),
+  update: (id: number, data: UpdateAppRequest) =>
+    request<App>(`/apps/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  delete: (id: number) => request<void>(`/apps/${id}`, { method: 'DELETE' }),
+};
+
+// Licenses endpoints
+export const licensesApi = {
+  list: (appId?: number) => {
+    const params = appId ? `?app_id=${appId}` : '';
+    return request<License[]>(`/licenses${params}`);
+  },
+  get: (id: number) => request<License>(`/licenses/${id}`),
+  create: (data: CreateLicenseRequest) =>
+    request<License>('/licenses', { method: 'POST', body: JSON.stringify(data) }),
+  deactivate: (id: number) =>
+    request<void>(`/licenses/${id}/deactivate`, { method: 'DELETE' }),
+  delete: (id: number) =>
+    request<void>(`/licenses/${id}`, { method: 'DELETE' }),
+};
+
+// Groups endpoints
+export const groupsApi = {
+  list: () => request<Group[]>('/groups'),
+  get: (id: number) => request<Group>(`/groups/${id}`),
+  create: (data: CreateGroupRequest) =>
+    request<Group>('/groups', { method: 'POST', body: JSON.stringify(data) }),
+  getMembers: (id: number) => request<User[]>(`/groups/${id}/members`),
+  assignLicense: (id: number, data: AssignLicenseRequest) =>
+    request<void>(`/groups/${id}/license`, { method: 'POST', body: JSON.stringify(data) }),
+  delete: (id: number) =>
+    request<void>(`/groups/${id}`, { method: 'DELETE' }),
+};

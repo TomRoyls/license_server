@@ -1,0 +1,483 @@
+#include "LicenseService.hpp"
+
+#include <chrono>
+#include <stdexcept>
+
+#include "database/schema/Tables.hpp"
+#include "utils/TimeUtils.hpp"
+
+namespace license_server {
+
+LicenseService::LicenseService(Database& db, const FreeQuotaConfig& fq_cfg)
+    : db_(db), fq_cfg_(fq_cfg) {}
+
+template<typename Row>
+LicenseObject LicenseService::row_to_license(const Row& row) {
+    LicenseObject lic;
+    lic.id           = row.id;
+    lic.name         = std::string(row.name);
+    lic.license_type = license_type_from_string(std::string(row.licenseType));
+    lic.owner_type   = owner_type_from_string(std::string(row.ownerType));
+    lic.owner_id     = row.ownerId;
+    lic.is_active    = row.isActive;
+    lic.created_at   = row.createdAt;
+    return lic;
+}
+
+std::vector<int64_t> LicenseService::app_ids_for_license(int64_t license_id) {
+    std::vector<int64_t> ids;
+    db_.execute([&](auto& conn) {
+        db::LicenseAppLinks lal;
+        for (const auto& row : conn(
+            sqlpp::select(lal.appId).from(lal).where(lal.licenseId == license_id)))
+            ids.push_back(row.appId);
+    });
+    return ids;
+}
+
+LicenseObject LicenseService::create_license(const std::string& name,
+                                              LicenseType type,
+                                              OwnerType owner_type,
+                                              int64_t owner_id,
+                                              const std::vector<int64_t>& app_ids) {
+    int64_t new_id = 0;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        auto res = conn(sqlpp::insert_into(lo).set(
+            lo.name        = name,
+            lo.licenseType = to_string(type),
+            lo.ownerType   = to_string(owner_type),
+            lo.ownerId     = owner_id,
+            lo.isActive    = true,
+            lo.createdAt   = std::chrono::system_clock::now()
+        ));
+        new_id = static_cast<int64_t>(res.last_insert_id);
+    });
+    for (auto app_id : app_ids) {
+        db_.execute([&](auto& conn) {
+            db::LicenseAppLinks lal;
+            conn(sqlpp::insert_into(lal).set(
+                lal.licenseId = new_id,
+                lal.appId     = app_id
+            ));
+        });
+    }
+    LicenseObject lic;
+    lic.id           = new_id;
+    lic.name         = name;
+    lic.license_type = type;
+    lic.owner_type   = owner_type;
+    lic.owner_id     = owner_id;
+    lic.is_active    = true;
+    lic.created_at   = std::chrono::system_clock::now();
+    lic.app_ids      = app_ids;
+    return lic;
+}
+
+bool LicenseService::attach_subscription(int64_t license_id, const Subscription& sub) {
+    db_.execute([&](auto& conn) {
+        db::Subscriptions s;
+        conn(sqlpp::insert_into(s).set(
+            s.licenseId  = license_id,
+            s.startDate  = sub.start_date,
+            s.endDate    = sub.end_date,
+            s.renewDate  = sub.renew_date,
+            s.seats      = sub.seats,
+            s.isFloating = sub.is_floating
+        ));
+    });
+    return true;
+}
+
+bool LicenseService::attach_token_pool(int64_t license_id, int64_t initial_balance) {
+    db_.execute([&](auto& conn) {
+        db::TokenPools tp;
+        conn(sqlpp::insert_into(tp).set(
+            tp.licenseId      = license_id,
+            tp.initialBalance = initial_balance,
+            tp.currentBalance = initial_balance
+        ));
+    });
+    return true;
+}
+
+bool LicenseService::attach_free_quota(int64_t license_id,
+                                        int64_t amount,
+                                        ResetPeriod reset_period) {
+    db_.execute([&](auto& conn) {
+        db::FreeQuotaConfigs fqc;
+        conn(sqlpp::insert_into(fqc).set(
+            fqc.licenseId   = license_id,
+            fqc.amount      = amount,
+            fqc.resetPeriod = to_string(reset_period)
+        ));
+    });
+    return true;
+}
+
+std::optional<FullLicense> LicenseService::find_full_license(int64_t id) {
+    std::optional<FullLicense> result;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(lo)).from(lo).where(lo.id == id))) {
+            FullLicense fl;
+            fl.object = row_to_license(row);
+            fl.object.app_ids = app_ids_for_license(id);
+            result = std::move(fl);
+        }
+    });
+    if (!result) return std::nullopt;
+    auto& fl = *result;
+    auto license_id = fl.object.id;
+
+    switch (fl.object.license_type) {
+        case LicenseType::Subscription: {
+            db_.execute([&](auto& conn) {
+                db::Subscriptions s;
+                for (const auto& row : conn(
+                    sqlpp::select(sqlpp::all_of(s)).from(s).where(s.licenseId == license_id))) {
+                    Subscription sub;
+                    sub.license_id  = row.licenseId;
+                    sub.start_date  = row.startDate;
+                    sub.end_date    = row.endDate.has_value()
+                                      ? std::make_optional(row.endDate.value())
+                                      : std::nullopt;
+                    sub.renew_date  = row.renewDate.has_value()
+                                      ? std::make_optional(row.renewDate.value())
+                                      : std::nullopt;
+                    sub.seats       = static_cast<int32_t>(row.seats);
+                    sub.is_floating = row.isFloating;
+                    fl.subscription = sub;
+                }
+            });
+            break;
+        }
+        case LicenseType::Token: {
+            db_.execute([&](auto& conn) {
+                db::TokenPools tp;
+                for (const auto& row : conn(
+                    sqlpp::select(sqlpp::all_of(tp)).from(tp).where(tp.licenseId == license_id))) {
+                    fl.token_pool = TokenPool{
+                        .license_id      = row.licenseId,
+                        .initial_balance = row.initialBalance,
+                        .current_balance = row.currentBalance,
+                    };
+                }
+            });
+            break;
+        }
+        case LicenseType::FreeQuota: {
+            db_.execute([&](auto& conn) {
+                db::FreeQuotaConfigs fqc;
+                for (const auto& row : conn(
+                    sqlpp::select(sqlpp::all_of(fqc)).from(fqc).where(fqc.licenseId == license_id))) {
+                    fl.free_quota = FreeQuotaLicense{
+                        .license_id   = row.licenseId,
+                        .amount       = row.amount,
+                        .reset_period = reset_period_from_string(std::string(row.resetPeriod)),
+                    };
+                }
+            });
+            break;
+        }
+        default: break;
+    }
+    return result;
+}
+
+std::vector<FullLicense> LicenseService::list_for_owner(OwnerType owner_type, int64_t owner_id) {
+    std::vector<int64_t> ids;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        for (const auto& row : conn(
+            sqlpp::select(lo.id).from(lo).where(
+                lo.ownerType == to_string(owner_type) && lo.ownerId == owner_id)))
+            ids.push_back(row.id);
+    });
+    std::vector<FullLicense> results;
+    for (auto id : ids) {
+        auto fl = find_full_license(id);
+        if (fl) results.push_back(std::move(*fl));
+    }
+    return results;
+}
+
+std::vector<FullLicense> LicenseService::list_for_app(int64_t app_id) {
+    std::vector<int64_t> ids;
+    db_.execute([&](auto& conn) {
+        db::LicenseAppLinks lal;
+        for (const auto& row : conn(
+            sqlpp::select(lal.licenseId).from(lal).where(lal.appId == app_id)))
+            ids.push_back(row.licenseId);
+    });
+    std::vector<FullLicense> results;
+    for (auto id : ids) {
+        auto fl = find_full_license(id);
+        if (fl && fl->object.is_active) results.push_back(std::move(*fl));
+    }
+    return results;
+}
+
+bool LicenseService::deactivate(int64_t license_id) {
+    bool ok = false;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        auto res = conn(sqlpp::update(lo).set(lo.isActive = false).where(lo.id == license_id));
+        ok = (res.affected_rows > 0);
+    });
+    return ok;
+}
+
+bool LicenseService::remove(int64_t license_id) {
+    db_.execute([&](auto& conn) {
+        db::LicenseAppLinks lal;
+        conn(sqlpp::delete_from(lal).where(lal.licenseId == license_id));
+    });
+    bool ok = false;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        auto res = conn(sqlpp::delete_from(lo).where(lo.id == license_id));
+        ok = (res.affected_rows > 0);
+    });
+    return ok;
+}
+
+LicenseCheckResult LicenseService::check_access(int64_t app_id,
+                                                  int64_t user_id,
+                                                  const std::vector<int64_t>& user_group_ids) {
+    auto licenses = list_for_app(app_id);
+    LicenseCheckResult result;
+
+    for (auto& fl : licenses) {
+        auto& lic = fl.object;
+        if (!lic.is_active) continue;
+
+        bool owner_match = false;
+        if (lic.owner_type == OwnerType::User && lic.owner_id == user_id)
+            owner_match = true;
+        else if (lic.owner_type == OwnerType::Group) {
+            for (auto gid : user_group_ids)
+                if (gid == lic.owner_id) { owner_match = true; break; }
+        }
+        if (!owner_match) continue;
+
+        switch (lic.license_type) {
+            case LicenseType::Subscription:
+            case LicenseType::Perpetual:
+            case LicenseType::Addon:
+                if (check_subscription(lic, user_id, user_group_ids, result)) return result;
+                break;
+            case LicenseType::Token:
+                if (check_tokens(lic, user_id, result)) return result;
+                break;
+            case LicenseType::FreeQuota:
+                if (check_free_quota(lic, user_id, result)) return result;
+                break;
+        }
+    }
+    result.granted = false;
+    result.reason  = "No valid license found";
+    return result;
+}
+
+bool LicenseService::check_subscription(const LicenseObject& lic,
+                                         int64_t,
+                                         const std::vector<int64_t>&,
+                                         LicenseCheckResult& out) {
+    bool found = false;
+    db_.execute([&](auto& conn) {
+        db::Subscriptions s;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(s)).from(s).where(s.licenseId == lic.id))) {
+            auto now_tp = std::chrono::system_clock::now();
+            if (now_tp < row.startDate) continue;
+            if (row.endDate.has_value() && now_tp > row.endDate.value()) continue;
+            if (row.isFloating) {
+                int64_t active = 0;
+                db_.execute([&](auto& c2) {
+                    db::FloatingCheckouts fc;
+                    for (const auto& r2 : c2(
+                        sqlpp::select(sqlpp::count(fc.id).as(sqlpp::alias::a)).from(fc).where(
+                            fc.licenseId == lic.id && fc.expiresAt > now_tp)))
+                        active = r2.a;
+                });
+                if (active >= row.seats) continue;
+            }
+            out.granted      = true;
+            out.license_type = to_string(lic.license_type);
+            found = true;
+        }
+    });
+    return found;
+}
+
+bool LicenseService::check_tokens(const LicenseObject& lic,
+                                   int64_t,
+                                   LicenseCheckResult& out) {
+    bool found = false;
+    db_.execute([&](auto& conn) {
+        db::TokenPools tp;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(tp)).from(tp).where(tp.licenseId == lic.id))) {
+            if (row.currentBalance > 0) {
+                out.granted      = true;
+                out.license_type = "token";
+                found = true;
+            }
+        }
+    });
+    return found;
+}
+
+bool LicenseService::check_free_quota(const LicenseObject& lic,
+                                       int64_t user_id,
+                                       LicenseCheckResult& out) {
+    reset_quota_if_needed(lic.id, user_id);
+    bool found = false;
+    db_.execute([&](auto& conn) {
+        db::FreeQuotaConfigs fqc;
+        db::FreeQuotaUsage fqu;
+        int64_t quota = 0;
+        int64_t used  = 0;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(fqc)).from(fqc).where(fqc.licenseId == lic.id)))
+            quota = row.amount;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(fqu)).from(fqu).where(
+                fqu.licenseId == lic.id && fqu.userId == user_id)))
+            used = row.usedAmount;
+        if (quota > used) {
+            out.granted      = true;
+            out.license_type = "free_quota";
+            found = true;
+        }
+    });
+    return found;
+}
+
+void LicenseService::reset_quota_if_needed(int64_t license_id, int64_t user_id) {
+    db_.execute([&](auto& conn) {
+        db::FreeQuotaConfigs fqc;
+        db::FreeQuotaUsage fqu;
+        std::string period;
+        for (const auto& row : conn(
+            sqlpp::select(fqc.resetPeriod).from(fqc).where(fqc.licenseId == license_id)))
+            period = std::string(row.resetPeriod);
+
+        auto rp = reset_period_from_string(period);
+        if (rp == ResetPeriod::Never) return;
+
+        auto now_tp = std::chrono::system_clock::now();
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(fqu)).from(fqu).where(
+                fqu.licenseId == license_id && fqu.userId == user_id))) {
+            auto reset_at = row.resetAt.has_value() ? row.resetAt.value() : row.periodStart;
+            if (now_tp >= reset_at) {
+                auto next_reset = rp == ResetPeriod::Monthly
+                    ? now_tp + std::chrono::hours(24 * 31)
+                    : now_tp + std::chrono::hours(24 * 365);
+                conn(sqlpp::update(fqu).set(
+                    fqu.usedAmount  = static_cast<int64_t>(0),
+                    fqu.periodStart = now_tp,
+                    fqu.resetAt     = next_reset
+                ).where(fqu.licenseId == license_id && fqu.userId == user_id));
+            }
+        }
+    });
+}
+
+bool LicenseService::consume_tokens(const TokenConsumeRequest& req) {
+    bool ok = false;
+    db_.execute([&](auto& conn) {
+        db::TokenPools tp;
+        int64_t balance = 0;
+        for (const auto& row : conn(
+            sqlpp::select(tp.currentBalance).from(tp).where(tp.licenseId == req.license_id)))
+            balance = row.currentBalance;
+
+        if (balance < req.amount) return;
+
+        auto res = conn(sqlpp::update(tp).set(
+            tp.currentBalance = balance - req.amount
+        ).where(tp.licenseId == req.license_id));
+
+        if (res.affected_rows > 0) {
+            db::TokenTransactions tt;
+            conn(sqlpp::insert_into(tt).set(
+                tt.licenseId = req.license_id,
+                tt.userId    = req.user_id,
+                tt.amount    = -req.amount,
+                tt.reason    = req.reason,
+                tt.createdAt = std::chrono::system_clock::now()
+            ));
+            ok = true;
+        }
+    });
+    return ok;
+}
+
+LicenseCheckResult LicenseService::floating_checkout(const FloatingCheckoutRequest& req) {
+    LicenseCheckResult result;
+    db_.execute([&](auto& conn) {
+        db::Subscriptions s;
+        db::FloatingCheckouts fc;
+        int32_t seats    = 0;
+        bool is_floating = false;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(s)).from(s).where(s.licenseId == req.license_id))) {
+            seats       = static_cast<int32_t>(row.seats);
+            is_floating = row.isFloating;
+        }
+        if (!is_floating) {
+            result.reason = "License is not a floating subscription";
+            return;
+        }
+
+        auto now_tp = std::chrono::system_clock::now();
+        int64_t active = 0;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::count(fc.id).as(sqlpp::alias::a)).from(fc).where(
+                fc.licenseId == req.license_id && fc.expiresAt > now_tp)))
+            active = row.a;
+
+        if (active >= seats) {
+            result.reason = "No floating seats available";
+            return;
+        }
+
+        auto expires = now_tp + std::chrono::seconds(req.ttl_seconds);
+        conn(sqlpp::delete_from(fc).where(
+            fc.licenseId == req.license_id && fc.userId == req.user_id));
+        conn(sqlpp::insert_into(fc).set(
+            fc.licenseId     = req.license_id,
+            fc.userId        = req.user_id,
+            fc.checkedOutAt  = now_tp,
+            fc.expiresAt     = expires
+        ));
+        result.granted      = true;
+        result.license_type = "subscription";
+    });
+    return result;
+}
+
+bool LicenseService::floating_checkin(int64_t license_id, int64_t user_id) {
+    bool ok = false;
+    db_.execute([&](auto& conn) {
+        db::FloatingCheckouts fc;
+        auto res = conn(sqlpp::delete_from(fc).where(
+            fc.licenseId == license_id && fc.userId == user_id));
+        ok = (res.affected_rows > 0);
+    });
+    return ok;
+}
+
+void LicenseService::expire_floating_checkouts() {
+    db_.execute([&](auto& conn) {
+        db::FloatingCheckouts fc;
+        conn(sqlpp::delete_from(fc).where(
+            fc.expiresAt < std::chrono::system_clock::now()));
+    });
+}
+
+}

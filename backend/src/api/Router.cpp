@@ -109,6 +109,24 @@ void register_routes(CrowApp& app,
         return license_h.remove(req, ctx, id);
     });
 
+    CROW_ROUTE(app, "/api/v1/licenses/<int>/assignments").methods(crow::HTTPMethod::GET)
+    ([&](const crow::request& req, int64_t id) {
+        auto& ctx = app.get_context<AuthMiddleware>(req);
+        return license_h.list_assignments(req, ctx, id);
+    });
+
+    CROW_ROUTE(app, "/api/v1/licenses/<int>/assignments").methods(crow::HTTPMethod::POST)
+    ([&](const crow::request& req, int64_t id) {
+        auto& ctx = app.get_context<AuthMiddleware>(req);
+        return license_h.create_assignment(req, ctx, id);
+    });
+
+    CROW_ROUTE(app, "/api/v1/licenses/<int>/assignments/<int>").methods(crow::HTTPMethod::DELETE)
+    ([&](const crow::request& req, int64_t id, int64_t aid) {
+        auto& ctx = app.get_context<AuthMiddleware>(req);
+        return license_h.delete_assignment(req, ctx, id, aid);
+    });
+
     CROW_ROUTE(app, "/api/v1/groups").methods(crow::HTTPMethod::GET)
     ([&](const crow::request& req) {
         auto& ctx = app.get_context<AuthMiddleware>(req);

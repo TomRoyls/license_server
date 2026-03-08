@@ -3,7 +3,7 @@
   import { getQueryParam } from '../router';
   import { canAccessLicenses } from '../stores.svelte';
   import { licensesApi, appsApi, groupsApi, ApiError } from '../api';
-  import type { License, App, Group, LicenseType, OwnerType, ResetPeriod } from '../types';
+  import type { License, App, Group, LicenseType, ResetPeriod, LicenseAssignment } from '../types';
 
   let licenses = $state<License[]>([]);
   let apps = $state<App[]>([]);
@@ -14,17 +14,16 @@
   let showCreateModal = $state(false);
   let showDeleteModal = $state(false);
   let showDeactivateModal = $state(false);
+  let showAssignModal = $state(false);
   let deleteTargetId = $state<number | null>(null);
   let deactivateTargetId = $state<number | null>(null);
+  let assignTargetId = $state<number | null>(null);
 
-  let selectedApps = $state<number[]>([]);
   let saving = $state(false);
 
   let formData = $state({
     name: '',
     license_type: 'subscription' as LicenseType,
-    owner_type: 'user' as OwnerType,
-    owner_id: 0,
     app_ids: [] as number[],
     start_date: '',
     end_date: '',
@@ -33,6 +32,11 @@
     initial_balance: 0,
     amount: 0,
     reset_period: 'monthly' as ResetPeriod,
+  });
+
+  let assignForm = $state({
+    owner_type: 'user' as 'user' | 'group',
+    owner_id: 0,
   });
 
   onMount(async () => {
@@ -77,8 +81,6 @@
     formData = {
       name: '',
       license_type: 'subscription',
-      owner_type: 'user',
-      owner_id: 0,
       app_ids: [],
       start_date: '',
       end_date: '',
@@ -98,7 +100,27 @@
     }
     saving = true;
     try {
-      await licensesApi.create(formData);
+      const payload: Record<string, unknown> = {
+        name: formData.name,
+        license_type: formData.license_type,
+        app_ids: formData.app_ids,
+      };
+
+      if (formData.license_type === 'subscription' || formData.license_type === 'perpetual' || formData.license_type === 'addon') {
+        payload.subscription = {
+          start_date: formData.start_date ? formData.start_date + 'T00:00:00Z' : new Date().toISOString(),
+          end_date: formData.end_date ? formData.end_date + 'T00:00:00Z' : null,
+          seats: formData.seats,
+          is_floating: formData.is_floating,
+        };
+      } else if (formData.license_type === 'token') {
+        payload.initial_balance = formData.initial_balance;
+      } else if (formData.license_type === 'free_quota') {
+        payload.amount = formData.amount;
+        payload.reset_period = formData.reset_period;
+      }
+
+      await licensesApi.create(payload as Parameters<typeof licensesApi.create>[0]);
       showCreateModal = false;
       await loadData();
     } catch (e) {
@@ -109,7 +131,6 @@
   }
 
   async function deactivateLicense(id: number) {
-    deactivateTargetId = id;
     saving = true;
     try {
       await licensesApi.deactivate(id);
@@ -124,7 +145,6 @@
   }
 
   async function deleteLicense(id: number) {
-    deleteTargetId = id;
     saving = true;
     try {
       await licensesApi.delete(id);
@@ -138,6 +158,42 @@
     }
   }
 
+  function openAssignModal(licenseId: number) {
+    assignTargetId = licenseId;
+    assignForm = { owner_type: 'user', owner_id: 0 };
+    showAssignModal = true;
+  }
+
+  async function createAssignment() {
+    if (!assignTargetId || assignForm.owner_id === 0) {
+      alert('Please provide an owner ID');
+      return;
+    }
+    saving = true;
+    try {
+      await licensesApi.assign(assignTargetId, {
+        owner_type: assignForm.owner_type,
+        owner_id: assignForm.owner_id,
+      });
+      showAssignModal = false;
+      assignTargetId = null;
+      await loadData();
+    } catch (e) {
+      alert('Failed to assign: ' + (e instanceof Error ? e.message : 'Unknown error'));
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function removeAssignment(licenseId: number, assignmentId: number) {
+    try {
+      await licensesApi.unassign(licenseId, assignmentId);
+      await loadData();
+    } catch (e) {
+      alert('Failed to remove assignment: ' + (e instanceof Error ? e.message : 'Unknown error'));
+    }
+  }
+
   function getLicenseTypeLabel(type: string) {
     const labels: Record<string, string> = {
       subscription: 'Subscription',
@@ -147,6 +203,14 @@
       free_quota: 'Free Quota',
     };
     return labels[type] || type;
+  }
+
+  function getAssignmentLabel(a: LicenseAssignment) {
+    if (a.owner_type === 'group') {
+      const g = groups.find(gr => gr.id === a.owner_id);
+      return g ? `Group: ${g.name}` : `Group #${a.owner_id}`;
+    }
+    return `User #${a.owner_id}`;
   }
 </script>
 
@@ -167,17 +231,46 @@
       {#each licenses as license}
         <div class="license-card">
           <div class="license-info">
-            <h3>{license.name}</h3>
+            <div class="license-header">
+              <h3>{license.name}</h3>
+              {#if !license.active}
+                <span class="badge inactive">Inactive</span>
+              {/if}
+            </div>
             <p class="type">{getLicenseTypeLabel(license.license_type)}</p>
-            <p class="owner">{license.owner_type}: {license.owner_id}</p>
+            {#if license.subscription}
+              <p class="detail">Seats: {license.subscription.seats}{license.subscription.is_floating ? ' (floating)' : ''}</p>
+            {/if}
+            {#if license.token_pool}
+              <p class="detail">Balance: {license.token_pool.current_balance} / {license.token_pool.initial_balance}</p>
+            {/if}
+            {#if license.free_quota}
+              <p class="detail">Quota: {license.free_quota.amount} ({license.free_quota.reset_period})</p>
+            {/if}
             <div class="apps">
               {#each license.apps as app}
                 <span class="app-tag">{app.name}</span>
               {/each}
             </div>
-            {#if !license.active}
-              <span class="badge inactive">Inactive</span>
-            {/if}
+
+            <div class="assignments-section">
+              <div class="assignments-header">
+                <span class="assignments-label">Assigned to:</span>
+                <button class="assign-btn" onclick={() => openAssignModal(license.id)}>+ Add</button>
+              </div>
+              {#if license.assignments && license.assignments.length > 0}
+                <div class="assignment-list">
+                  {#each license.assignments as assignment}
+                    <span class="assignment-tag">
+                      {getAssignmentLabel(assignment)}
+                      <button class="remove-btn" onclick={() => removeAssignment(license.id, assignment.id)}>×</button>
+                    </span>
+                  {/each}
+                </div>
+              {:else}
+                <p class="no-assignments">No assignments yet</p>
+              {/if}
+            </div>
           </div>
           <div class="license-actions">
             <button onclick={() => { deactivateTargetId = license.id; showDeactivateModal = true; }} disabled={!license.active}>Deactivate</button>
@@ -209,17 +302,6 @@
           </select>
         </div>
         <div class="form-group">
-          <label>Owner Type</label>
-          <select bind:value={formData.owner_type}>
-            <option value="user">User</option>
-            <option value="group">Group</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Owner ID</label>
-          <input type="number" bind:value={formData.owner_id} required />
-        </div>
-        <div class="form-group">
           <label>Apps</label>
           <div class="app-select">
             {#each apps as app}
@@ -231,7 +313,7 @@
           </div>
         </div>
 
-        {#if formData.license_type === 'subscription'}
+        {#if formData.license_type === 'subscription' || formData.license_type === 'perpetual' || formData.license_type === 'addon'}
           <div class="form-section">
             <h4>Subscription Details</h4>
             <div class="form-group">
@@ -292,6 +374,43 @@
   </div>
 {/if}
 
+{#if showAssignModal}
+  <div class="modal-backdrop">
+    <div class="modal modal-small">
+      <h2>Add Assignment</h2>
+      <form onsubmit={(e) => { e.preventDefault(); createAssignment(); }}>
+        <div class="form-group">
+          <label>Owner Type</label>
+          <select bind:value={assignForm.owner_type}>
+            <option value="user">User</option>
+            <option value="group">Group</option>
+          </select>
+        </div>
+        {#if assignForm.owner_type === 'group'}
+          <div class="form-group">
+            <label>Group</label>
+            <select bind:value={assignForm.owner_id}>
+              <option value={0} disabled>Select a group</option>
+              {#each groups as group}
+                <option value={group.id}>{group.name}</option>
+              {/each}
+            </select>
+          </div>
+        {:else}
+          <div class="form-group">
+            <label>User ID</label>
+            <input type="number" bind:value={assignForm.owner_id} min="1" required />
+          </div>
+        {/if}
+        <div class="form-actions">
+          <button type="button" onclick={() => showAssignModal = false} disabled={saving}>Cancel</button>
+          <button type="submit" disabled={saving}>{saving ? 'Assigning...' : 'Assign'}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
 {#if showDeactivateModal}
   <div class="modal-backdrop">
     <div class="modal modal-small">
@@ -345,7 +464,7 @@
 
   .license-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
     gap: 1rem;
   }
 
@@ -354,41 +473,128 @@
     border-radius: 0.5rem;
     background: var(--card);
     border: 1px solid var(--muted);
+    display: flex;
+    flex-direction: column;
   }
 
-  .license-card h3 {
-    margin: 0 0 0.25rem 0;
+  .license-info {
+    flex: 1;
+  }
+
+  .license-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .license-header h3 {
+    margin: 0;
   }
 
   .type {
     color: var(--muted-foreground);
     margin: 0 0 0.25rem 0;
+    font-size: 0.875rem;
   }
 
-  .owner {
+  .detail {
     color: var(--muted-foreground);
-    margin: 0 0 0.5rem 0;
+    margin: 0 0 0.25rem 0;
+    font-size: 0.875rem;
   }
 
   .apps {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.75rem;
   }
 
   .app-tag {
     background: var(--muted);
     padding: 0.125rem 0.5rem;
     border-radius: 0.25rem;
+    font-size: 0.75rem;
+  }
+
+  .assignments-section {
+    border-top: 1px solid var(--muted);
+    padding-top: 0.75rem;
+    margin-top: 0.75rem;
+  }
+
+  .assignments-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+  }
+
+  .assignments-label {
     font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+
+  .assign-btn {
+    font-size: 0.75rem;
+    padding: 0.125rem 0.5rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border: none;
+    border-radius: 0.25rem;
+    cursor: pointer;
+  }
+
+  .assign-btn:hover {
+    opacity: 0.85;
+  }
+
+  .assignment-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .assignment-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: var(--accent);
+    color: var(--accent-foreground);
+    padding: 0.125rem 0.375rem 0.125rem 0.5rem;
+    border-radius: 0.25rem;
+    font-size: 0.8rem;
+  }
+
+  .remove-btn {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0;
+    opacity: 0.6;
+  }
+
+  .remove-btn:hover {
+    opacity: 1;
+  }
+
+  .no-assignments {
+    color: var(--muted-foreground);
+    font-size: 0.8rem;
+    margin: 0;
+    font-style: italic;
   }
 
   .badge {
     display: inline-block;
-    padding: 0.25rem 0.5rem;
+    padding: 0.125rem 0.375rem;
     border-radius: 0.25rem;
-    font-size: 0.875rem;
+    font-size: 0.75rem;
   }
 
   .badge.inactive {
@@ -400,6 +606,8 @@
     display: flex;
     gap: 0.5rem;
     margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--muted);
   }
 
   .modal-backdrop {

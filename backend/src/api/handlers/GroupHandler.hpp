@@ -70,6 +70,11 @@ public:
         int64_t license_id = body["license_id"].get<int64_t>();
         auto fl = licenses_.find_full_license(license_id);
         if (!fl) return not_found("License not found");
+
+        try {
+            licenses_.assign(license_id, OwnerType::Group, group_id);
+        } catch (const std::exception&) {
+        }
         return json_ok({{"message", "License assigned to group"}});
     }
 

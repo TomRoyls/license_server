@@ -59,16 +59,6 @@ struct LicenseObjects_ {
         using data_type  = ::sqlpp::text;
         using has_default = std::false_type;
     };
-    struct OwnerType {
-        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(owner_type, ownerType);
-        using data_type  = ::sqlpp::text;
-        using has_default = std::false_type;
-    };
-    struct OwnerId {
-        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(owner_id, ownerId);
-        using data_type  = ::sqlpp::integral;
-        using has_default = std::false_type;
-    };
     struct IsActive {
         SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(is_active, isActive);
         using data_type  = ::sqlpp::boolean;
@@ -81,14 +71,48 @@ struct LicenseObjects_ {
     };
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(license_objects, licenseObjects);
     template<typename T>
-    using _table_columns = sqlpp::table_columns<T, Id, Name, LicenseType, OwnerType, OwnerId, IsActive, CreatedAt>;
+    using _table_columns = sqlpp::table_columns<T, Id, Name, LicenseType, IsActive, CreatedAt>;
     using _required_insert_columns = sqlpp::detail::type_set<
         sqlpp::column_t<sqlpp::table_t<LicenseObjects_>, Name>,
-        sqlpp::column_t<sqlpp::table_t<LicenseObjects_>, LicenseType>,
-        sqlpp::column_t<sqlpp::table_t<LicenseObjects_>, OwnerType>,
-        sqlpp::column_t<sqlpp::table_t<LicenseObjects_>, OwnerId>>;
+        sqlpp::column_t<sqlpp::table_t<LicenseObjects_>, LicenseType>>;
 };
 using LicenseObjects = ::sqlpp::table_t<LicenseObjects_>;
+
+struct LicenseAssignments_ {
+    struct Id {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(id, id);
+        using data_type  = ::sqlpp::integral;
+        using has_default = std::true_type;
+    };
+    struct LicenseId {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(license_id, licenseId);
+        using data_type  = ::sqlpp::integral;
+        using has_default = std::false_type;
+    };
+    struct OwnerType {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(owner_type, ownerType);
+        using data_type  = ::sqlpp::text;
+        using has_default = std::false_type;
+    };
+    struct OwnerId {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(owner_id, ownerId);
+        using data_type  = ::sqlpp::integral;
+        using has_default = std::false_type;
+    };
+    struct AssignedAt {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(assigned_at, assignedAt);
+        using data_type  = ::sqlpp::timestamp;
+        using has_default = std::true_type;
+    };
+    SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(license_assignments, licenseAssignments);
+    template<typename T>
+    using _table_columns = sqlpp::table_columns<T, Id, LicenseId, OwnerType, OwnerId, AssignedAt>;
+    using _required_insert_columns = sqlpp::detail::type_set<
+        sqlpp::column_t<sqlpp::table_t<LicenseAssignments_>, LicenseId>,
+        sqlpp::column_t<sqlpp::table_t<LicenseAssignments_>, OwnerType>,
+        sqlpp::column_t<sqlpp::table_t<LicenseAssignments_>, OwnerId>>;
+};
+using LicenseAssignments = ::sqlpp::table_t<LicenseAssignments_>;
 
 struct Subscriptions_ {
     struct LicenseId {

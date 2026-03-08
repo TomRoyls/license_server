@@ -2,11 +2,13 @@ import type {
   User,
   App,
   License,
+  LicenseAssignment,
   Group,
   LoginResponse,
   CreateAppRequest,
   UpdateAppRequest,
   CreateLicenseRequest,
+  CreateAssignmentRequest,
   CreateGroupRequest,
   AssignLicenseRequest,
 } from './types';
@@ -80,9 +82,15 @@ export const licensesApi = {
   create: (data: CreateLicenseRequest) =>
     request<License>('/licenses', { method: 'POST', body: JSON.stringify(data) }),
   deactivate: (id: number) =>
-    request<void>(`/licenses/${id}/deactivate`, { method: 'DELETE' }),
+    request<void>(`/licenses/${id}/deactivate`, { method: 'POST' }),
   delete: (id: number) =>
     request<void>(`/licenses/${id}`, { method: 'DELETE' }),
+  listAssignments: (id: number) =>
+    request<LicenseAssignment[]>(`/licenses/${id}/assignments`),
+  assign: (id: number, data: CreateAssignmentRequest) =>
+    request<LicenseAssignment>(`/licenses/${id}/assignments`, { method: 'POST', body: JSON.stringify(data) }),
+  unassign: (licenseId: number, assignmentId: number) =>
+    request<void>(`/licenses/${licenseId}/assignments/${assignmentId}`, { method: 'DELETE' }),
 };
 
 // Groups endpoints

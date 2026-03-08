@@ -42,8 +42,6 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'subscription',
         name: 'Basic Plan',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
         subscription: { seats: 10, start_date: '2024-01-01T00:00:00Z' },
       },
@@ -52,6 +50,7 @@ test.describe('Licenses Management', () => {
     const license = await res.json();
     expect(license.license_type).toBe('subscription');
     expect(license.name).toBe('Basic Plan');
+    expect(Array.isArray(license.assignments)).toBeTruthy();
 
     await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
   });
@@ -61,14 +60,13 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'perpetual',
         name: 'Perpetual License',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
       },
     });
     expect(res.status()).toBe(201);
     const license = await res.json();
     expect(license.license_type).toBe('perpetual');
+    expect(Array.isArray(license.assignments)).toBeTruthy();
 
     await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
   });
@@ -78,8 +76,6 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'token',
         name: 'Token Pack',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
         initial_balance: 1000,
       },
@@ -96,8 +92,6 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'free_quota',
         name: 'Free Tier',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
         amount: 100,
         reset_period: 'monthly',
@@ -122,8 +116,6 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'perpetual',
         name: 'Filter Test License',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
       },
     });
@@ -145,8 +137,6 @@ test.describe('Licenses Management', () => {
       data: {
         license_type: 'perpetual',
         name: 'To Delete',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
       },
     });
@@ -160,13 +150,95 @@ test.describe('Licenses Management', () => {
     expect(getRes.status()).toBe(404);
   });
 
+  test('assign a license to a user and verify', async ({ page }) => {
+    const createRes = await page.request.post(`${APP_URL}/api/v1/licenses`, {
+      data: {
+        license_type: 'perpetual',
+        name: 'Assignable License',
+        app_ids: [appId],
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const license = await createRes.json();
+
+    const assignRes = await page.request.post(`${APP_URL}/api/v1/licenses/${license.id}/assignments`, {
+      data: { owner_type: 'user', owner_id: 1 },
+    });
+    expect(assignRes.status()).toBe(201);
+    const assignment = await assignRes.json();
+    expect(assignment.owner_type).toBe('user');
+    expect(assignment.owner_id).toBe(1);
+    expect(assignment.license_id).toBe(license.id);
+
+    const getRes = await page.request.get(`${APP_URL}/api/v1/licenses/${license.id}`);
+    const full = await getRes.json();
+    expect(full.assignments.length).toBe(1);
+    expect(full.assignments[0].owner_type).toBe('user');
+
+    await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
+  });
+
+  test('assign same license to multiple users', async ({ page }) => {
+    const createRes = await page.request.post(`${APP_URL}/api/v1/licenses`, {
+      data: {
+        license_type: 'subscription',
+        name: 'Multi-User License',
+        app_ids: [appId],
+        subscription: { seats: 50, start_date: '2024-01-01T00:00:00Z' },
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const license = await createRes.json();
+
+    for (const uid of [1, 2, 3]) {
+      const aRes = await page.request.post(`${APP_URL}/api/v1/licenses/${license.id}/assignments`, {
+        data: { owner_type: 'user', owner_id: uid },
+      });
+      expect(aRes.status()).toBe(201);
+    }
+
+    const listRes = await page.request.get(`${APP_URL}/api/v1/licenses/${license.id}/assignments`);
+    expect(listRes.status()).toBe(200);
+    const assignments = await listRes.json();
+    expect(assignments.length).toBe(3);
+
+    await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
+  });
+
+  test('unassign removes assignment', async ({ page }) => {
+    const createRes = await page.request.post(`${APP_URL}/api/v1/licenses`, {
+      data: {
+        license_type: 'perpetual',
+        name: 'Unassign Test License',
+        app_ids: [appId],
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const license = await createRes.json();
+
+    const assignRes = await page.request.post(`${APP_URL}/api/v1/licenses/${license.id}/assignments`, {
+      data: { owner_type: 'user', owner_id: 1 },
+    });
+    expect(assignRes.status()).toBe(201);
+    const assignment = await assignRes.json();
+
+    const unassignRes = await page.request.delete(
+      `${APP_URL}/api/v1/licenses/${license.id}/assignments/${assignment.id}`,
+    );
+    expect(unassignRes.status()).toBe(204);
+
+    const getRes = await page.request.get(`${APP_URL}/api/v1/licenses/${license.id}`);
+    const full = await getRes.json();
+    expect(full.assignments.length).toBe(0);
+
+    await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
+  });
+
   test('licenses UI shows list after creation', async ({ page }) => {
     const createRes = await page.request.post(`${APP_URL}/api/v1/licenses`, {
       data: {
         license_type: 'subscription',
         name: 'UI Visible License',
-        owner_type: 'user',
-        owner_id: 1,
         app_ids: [appId],
         subscription: { seats: 5, start_date: '2024-01-01T00:00:00Z' },
       },

@@ -17,11 +17,20 @@ LicenseObject LicenseService::row_to_license(const Row& row) {
     lic.id           = row.id;
     lic.name         = std::string(row.name);
     lic.license_type = license_type_from_string(std::string(row.licenseType));
-    lic.owner_type   = owner_type_from_string(std::string(row.ownerType));
-    lic.owner_id     = row.ownerId;
     lic.is_active    = row.isActive;
     lic.created_at   = row.createdAt;
     return lic;
+}
+
+template<typename Row>
+LicenseAssignment LicenseService::row_to_assignment(const Row& row) {
+    LicenseAssignment a;
+    a.id         = row.id;
+    a.license_id = row.licenseId;
+    a.owner_type = owner_type_from_string(std::string(row.ownerType));
+    a.owner_id   = row.ownerId;
+    a.assigned_at = row.assignedAt;
+    return a;
 }
 
 std::vector<int64_t> LicenseService::app_ids_for_license(int64_t license_id) {
@@ -37,8 +46,6 @@ std::vector<int64_t> LicenseService::app_ids_for_license(int64_t license_id) {
 
 LicenseObject LicenseService::create_license(const std::string& name,
                                               LicenseType type,
-                                              OwnerType owner_type,
-                                              int64_t owner_id,
                                               const std::vector<int64_t>& app_ids) {
     int64_t new_id = 0;
     db_.execute([&](auto& conn) {
@@ -46,8 +53,6 @@ LicenseObject LicenseService::create_license(const std::string& name,
         auto res = conn(sqlpp::insert_into(lo).set(
             lo.name        = name,
             lo.licenseType = to_string(type),
-            lo.ownerType   = to_string(owner_type),
-            lo.ownerId     = owner_id,
             lo.isActive    = true,
             lo.createdAt   = std::chrono::system_clock::now()
         ));
@@ -66,12 +71,55 @@ LicenseObject LicenseService::create_license(const std::string& name,
     lic.id           = new_id;
     lic.name         = name;
     lic.license_type = type;
-    lic.owner_type   = owner_type;
-    lic.owner_id     = owner_id;
     lic.is_active    = true;
     lic.created_at   = std::chrono::system_clock::now();
     lic.app_ids      = app_ids;
     return lic;
+}
+
+LicenseAssignment LicenseService::assign(int64_t license_id,
+                                          OwnerType owner_type,
+                                          int64_t owner_id) {
+    int64_t new_id = 0;
+    auto now_tp = std::chrono::system_clock::now();
+    db_.execute([&](auto& conn) {
+        db::LicenseAssignments la;
+        auto res = conn(sqlpp::insert_into(la).set(
+            la.licenseId  = license_id,
+            la.ownerType  = to_string(owner_type),
+            la.ownerId    = owner_id,
+            la.assignedAt = now_tp
+        ));
+        new_id = static_cast<int64_t>(res.last_insert_id);
+    });
+    LicenseAssignment a;
+    a.id          = new_id;
+    a.license_id  = license_id;
+    a.owner_type  = owner_type;
+    a.owner_id    = owner_id;
+    a.assigned_at = now_tp;
+    return a;
+}
+
+bool LicenseService::unassign(int64_t assignment_id) {
+    bool ok = false;
+    db_.execute([&](auto& conn) {
+        db::LicenseAssignments la;
+        auto res = conn(sqlpp::delete_from(la).where(la.id == assignment_id));
+        ok = (res.affected_rows > 0);
+    });
+    return ok;
+}
+
+std::vector<LicenseAssignment> LicenseService::list_assignments(int64_t license_id) {
+    std::vector<LicenseAssignment> result;
+    db_.execute([&](auto& conn) {
+        db::LicenseAssignments la;
+        for (const auto& row : conn(
+            sqlpp::select(sqlpp::all_of(la)).from(la).where(la.licenseId == license_id)))
+            result.push_back(row_to_assignment(row));
+    });
+    return result;
 }
 
 bool LicenseService::attach_subscription(int64_t license_id, const Subscription& sub) {
@@ -130,6 +178,8 @@ std::optional<FullLicense> LicenseService::find_full_license(int64_t id) {
     if (!result) return std::nullopt;
     auto& fl = *result;
     auto license_id = fl.object.id;
+
+    fl.assignments = list_assignments(license_id);
 
     switch (fl.object.license_type) {
         case LicenseType::Subscription: {
@@ -204,11 +254,11 @@ std::vector<FullLicense> LicenseService::list_all() {
 std::vector<FullLicense> LicenseService::list_for_owner(OwnerType owner_type, int64_t owner_id) {
     std::vector<int64_t> ids;
     db_.execute([&](auto& conn) {
-        db::LicenseObjects lo;
+        db::LicenseAssignments la;
         for (const auto& row : conn(
-            sqlpp::select(lo.id).from(lo).where(
-                lo.ownerType == to_string(owner_type) && lo.ownerId == owner_id)))
-            ids.push_back(row.id);
+            sqlpp::select(la.licenseId).from(la).where(
+                la.ownerType == to_string(owner_type) && la.ownerId == owner_id)))
+            ids.push_back(row.licenseId);
     });
     std::vector<FullLicense> results;
     for (auto id : ids) {
@@ -269,11 +319,17 @@ LicenseCheckResult LicenseService::check_access(int64_t app_id,
         if (!lic.is_active) continue;
 
         bool owner_match = false;
-        if (lic.owner_type == OwnerType::User && lic.owner_id == user_id)
-            owner_match = true;
-        else if (lic.owner_type == OwnerType::Group) {
-            for (auto gid : user_group_ids)
-                if (gid == lic.owner_id) { owner_match = true; break; }
+        for (const auto& a : fl.assignments) {
+            if (a.owner_type == OwnerType::User && a.owner_id == user_id) {
+                owner_match = true;
+                break;
+            }
+            if (a.owner_type == OwnerType::Group) {
+                for (auto gid : user_group_ids) {
+                    if (gid == a.owner_id) { owner_match = true; break; }
+                }
+            }
+            if (owner_match) break;
         }
         if (!owner_match) continue;
 

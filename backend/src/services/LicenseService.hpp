@@ -35,8 +35,6 @@ public:
 
     LicenseObject create_license(const std::string& name,
                                  LicenseType type,
-                                 OwnerType owner_type,
-                                 int64_t owner_id,
                                  const std::vector<int64_t>& app_ids);
 
     bool          attach_subscription(int64_t license_id,
@@ -46,6 +44,12 @@ public:
     bool          attach_free_quota(int64_t license_id,
                                     int64_t amount,
                                     ResetPeriod reset_period);
+
+    LicenseAssignment            assign(int64_t license_id,
+                                        OwnerType owner_type,
+                                        int64_t owner_id);
+    bool                         unassign(int64_t assignment_id);
+    std::vector<LicenseAssignment> list_assignments(int64_t license_id);
 
     std::optional<FullLicense>  find_full_license(int64_t id);
     std::vector<FullLicense>    list_all();
@@ -79,6 +83,8 @@ private:
     std::vector<int64_t> app_ids_for_license(int64_t license_id);
     template<typename Row>
     LicenseObject        row_to_license(const Row& row);
+    template<typename Row>
+    LicenseAssignment    row_to_assignment(const Row& row);
 };
 
 }

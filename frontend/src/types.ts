@@ -28,30 +28,41 @@ export type LicenseType = 'subscription' | 'perpetual' | 'addon' | 'token' | 'fr
 export type OwnerType = 'user' | 'group';
 export type ResetPeriod = 'monthly' | 'annually' | 'never';
 
+export interface LicenseAssignment {
+  id: number;
+  license_id: number;
+  owner_type: OwnerType;
+  owner_id: number;
+  assigned_at: string;
+}
+
 export interface License {
   id: number;
   name: string;
   license_type: LicenseType;
-  owner_type: OwnerType;
-  owner_id: number;
   apps: App[];
+  app_ids: number[];
   created_at: string;
-  updated_at: string;
   active: boolean;
+  assignments: LicenseAssignment[];
 
-  // Subscription-specific
-  start_date?: string;
-  end_date?: string;
-  seats?: number;
-  is_floating?: boolean;
+  subscription?: {
+    start_date: string;
+    end_date: string | null;
+    renew_date: string | null;
+    seats: number;
+    is_floating: boolean;
+  };
 
-  // Token-specific
-  balance?: number;
+  token_pool?: {
+    initial_balance: number;
+    current_balance: number;
+  };
 
-  // Free quota-specific
-  amount?: number;
-  reset_period?: ResetPeriod;
-  last_reset?: string;
+  free_quota?: {
+    amount: number;
+    reset_period: ResetPeriod;
+  };
 }
 
 // API Request/Response types
@@ -74,22 +85,24 @@ export interface UpdateAppRequest {
 export interface CreateLicenseRequest {
   name: string;
   license_type: LicenseType;
-  owner_type: OwnerType;
-  owner_id: number;
   app_ids: number[];
 
-  // Subscription
-  start_date?: string;
-  end_date?: string;
-  seats?: number;
-  is_floating?: boolean;
+  subscription?: {
+    start_date?: string;
+    end_date?: string;
+    seats?: number;
+    is_floating?: boolean;
+  };
 
-  // Token
   initial_balance?: number;
 
-  // Free quota
   amount?: number;
   reset_period?: ResetPeriod;
+}
+
+export interface CreateAssignmentRequest {
+  owner_type: OwnerType;
+  owner_id: number;
 }
 
 export interface CreateGroupRequest {

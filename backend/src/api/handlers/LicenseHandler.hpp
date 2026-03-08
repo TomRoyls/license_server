@@ -11,18 +11,31 @@
 
 namespace license_server {
 
+inline nlohmann::json assignment_to_json(const LicenseAssignment& a) {
+    return {
+        {"id",          a.id},
+        {"license_id",  a.license_id},
+        {"owner_type",  to_string(a.owner_type)},
+        {"owner_id",    a.owner_id},
+        {"assigned_at", format_timestamp(a.assigned_at)},
+    };
+}
+
 inline nlohmann::json license_to_json(const FullLicense& fl) {
     auto& o = fl.object;
+    nlohmann::json assignments = nlohmann::json::array();
+    for (const auto& a : fl.assignments)
+        assignments.push_back(assignment_to_json(a));
+
     nlohmann::json j = {
         {"id",           o.id},
         {"name",         o.name},
         {"license_type", to_string(o.license_type)},
-        {"owner_type",   to_string(o.owner_type)},
-        {"owner_id",     o.owner_id},
         {"active",       o.is_active},
         {"created_at",   format_timestamp(o.created_at)},
         {"app_ids",      o.app_ids},
         {"apps",         nlohmann::json::array()},
+        {"assignments",  assignments},
     };
     if (fl.subscription) {
         auto& s = *fl.subscription;
@@ -75,13 +88,11 @@ public:
 
         std::string name = body.value("name", "");
         auto type        = license_type_from_string(body.value("license_type", "subscription"));
-        auto owner_type  = owner_type_from_string(body.value("owner_type", "user"));
-        int64_t owner_id = body.value("owner_id", 0LL);
         std::vector<int64_t> app_ids;
         if (body.contains("app_ids"))
             app_ids = body["app_ids"].get<std::vector<int64_t>>();
 
-        auto lic = licenses_.create_license(name, type, owner_type, owner_id, app_ids);
+        auto lic = licenses_.create_license(name, type, app_ids);
 
         if (type == LicenseType::Subscription || type == LicenseType::Perpetual
                 || type == LicenseType::Addon) {
@@ -126,6 +137,38 @@ public:
     crow::response remove(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
         REQUIRE_AUTH(ctx);
         if (!licenses_.remove(id)) return not_found();
+        return crow::response(204);
+    }
+
+    crow::response list_assignments(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
+        REQUIRE_AUTH(ctx);
+        auto assignments = licenses_.list_assignments(id);
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& a : assignments)
+            arr.push_back(assignment_to_json(a));
+        return json_ok(arr);
+    }
+
+    crow::response create_assignment(const crow::request& req, const AuthMiddleware::context& ctx, int64_t id) {
+        REQUIRE_AUTH(ctx);
+        auto body = nlohmann::json::parse(req.body, nullptr, false);
+        if (body.is_discarded()) return bad_request("Invalid JSON");
+
+        auto owner_type = owner_type_from_string(body.value("owner_type", "user"));
+        int64_t owner_id = body.value("owner_id", 0LL);
+        if (owner_id == 0) return bad_request("owner_id is required");
+
+        try {
+            auto a = licenses_.assign(id, owner_type, owner_id);
+            return json_created(assignment_to_json(a));
+        } catch (const std::exception& e) {
+            return bad_request(std::string("Assignment failed: ") + e.what());
+        }
+    }
+
+    crow::response delete_assignment(const crow::request&, const AuthMiddleware::context& ctx, int64_t, int64_t aid) {
+        REQUIRE_AUTH(ctx);
+        if (!licenses_.unassign(aid)) return not_found();
         return crow::response(204);
     }
 

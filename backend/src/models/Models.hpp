@@ -68,11 +68,17 @@ struct LicenseObject {
     int64_t     id{0};
     std::string name;
     LicenseType license_type{LicenseType::Subscription};
-    OwnerType   owner_type{OwnerType::User};
-    int64_t     owner_id{0};
     bool        is_active{true};
     Timestamp   created_at;
     std::vector<int64_t> app_ids;
+};
+
+struct LicenseAssignment {
+    int64_t     id{0};
+    int64_t     license_id{0};
+    OwnerType   owner_type{OwnerType::User};
+    int64_t     owner_id{0};
+    Timestamp   assigned_at;
 };
 
 struct Subscription {
@@ -151,6 +157,7 @@ struct FullLicense {
     std::optional<Subscription>    subscription;
     std::optional<TokenPool>       token_pool;
     std::optional<FreeQuotaLicense> free_quota;
+    std::vector<LicenseAssignment> assignments;
 };
 
 }

@@ -39,10 +39,16 @@ CREATE TABLE IF NOT EXISTS license_objects (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT    NOT NULL,
     license_type TEXT    NOT NULL,
-    owner_type   TEXT    NOT NULL,
-    owner_id     INTEGER NOT NULL,
     is_active    INTEGER NOT NULL DEFAULT 1,
     created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS license_assignments (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    license_id  INTEGER NOT NULL REFERENCES license_objects(id) ON DELETE CASCADE,
+    owner_type  TEXT    NOT NULL,
+    owner_id    INTEGER NOT NULL,
+    assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(license_id, owner_type, owner_id)
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
     license_id  INTEGER PRIMARY KEY REFERENCES license_objects(id) ON DELETE CASCADE,
@@ -135,10 +141,17 @@ CREATE TABLE IF NOT EXISTS license_objects (
     id           BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
     name         VARCHAR(255) NOT NULL,
     license_type VARCHAR(20)  NOT NULL,
-    owner_type   VARCHAR(10)  NOT NULL,
-    owner_id     BIGINT UNSIGNED NOT NULL,
     is_active    TINYINT(1) NOT NULL DEFAULT 1,
     created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS license_assignments (
+    id          BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+    license_id  BIGINT UNSIGNED NOT NULL,
+    owner_type  VARCHAR(10)  NOT NULL,
+    owner_id    BIGINT UNSIGNED NOT NULL,
+    assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_la (license_id, owner_type, owner_id),
+    CONSTRAINT fk_la_license FOREIGN KEY (license_id) REFERENCES license_objects(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
     license_id  BIGINT UNSIGNED PRIMARY KEY,

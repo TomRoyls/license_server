@@ -3,6 +3,10 @@ build/
 backend/build/
 frontend/dist/
 frontend/node_modules/
+tests/playwright/node_modules/
+tests/playwright/.auth/
+tests/playwright/test-results/
+tests/playwright/playwright-report/
 *.o
 *.a
 *.so

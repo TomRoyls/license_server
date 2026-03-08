@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { canAccessApps } from '../stores';
+  import { canAccessApps } from '../stores.svelte';
   import { appsApi, ApiError } from '../api';
   import type { App } from '../types';
 

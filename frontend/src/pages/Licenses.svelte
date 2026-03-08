@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getQueryParam } from '../router';
-  import { canAccessLicenses } from '../stores';
+  import { canAccessLicenses } from '../stores.svelte';
   import { licensesApi, appsApi, groupsApi, ApiError } from '../api';
   import type { License, App, Group, LicenseType, OwnerType, ResetPeriod } from '../types';
 

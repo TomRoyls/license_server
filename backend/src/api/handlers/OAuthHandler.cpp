@@ -1,5 +1,6 @@
 #include "OAuthHandler.hpp"
 
+#include <iostream>
 #include <stdexcept>
 
 #include "utils/UuidUtils.hpp"
@@ -16,6 +17,16 @@ crow::response OAuthHandler::handle_login(const crow::request&) {
     crow::response res(302);
     res.set_header("Location", url);
     return res;
+}
+
+crow::response OAuthHandler::handle_login_json(const crow::request&) {
+    auto pkce = OAuthManager::generate_pkce();
+    {
+        std::lock_guard lock(state_mu_);
+        pending_states_[pkce.state] = pkce;
+    }
+    auto url = oauth_.authorization_url(pkce);
+    return json_ok({{"redirect_url", url}});
 }
 
 crow::response OAuthHandler::handle_callback(const crow::request& req) {
@@ -46,14 +57,31 @@ crow::response OAuthHandler::handle_callback(const crow::request& req) {
         return bad_request(std::string("Token exchange failed: ") + e.what());
     }
 
-    auto claims = verifier_.verify(tokens.id_token.empty()
-                                   ? tokens.access_token
-                                   : tokens.id_token);
-    if (!claims)
+    std::cerr << "[oauth] access_token empty=" << tokens.access_token.empty()
+              << " id_token empty=" << tokens.id_token.empty() << "\n";
+
+    // Prefer access_token for claims extraction — it typically carries
+    // custom claims (groups, roles) set by the OIDC provider. The id_token
+    // often only contains standard OIDC claims (sub, email, etc.).
+    const std::string& token_to_verify = tokens.access_token.empty()
+                                         ? tokens.id_token
+                                         : tokens.access_token;
+
+    auto claims = verifier_.verify(token_to_verify);
+    if (!claims) {
+        std::cerr << "[oauth] token verification failed\n";
         return crow::response(401, "{\"error\":\"Invalid token from IdP\"}");
+    }
+
+    std::cerr << "[oauth] claims.sub=" << claims->sub
+              << " groups.size=" << claims->groups.size() << "\n";
+    for (const auto& g : claims->groups)
+        std::cerr << "[oauth]   group=" << g << "\n";
 
     auto user = users_.upsert_from_claims(*claims);
     bool is_admin = users_.is_global_admin(user, oauth_cfg_.admin_group);
+    std::cerr << "[oauth] is_admin=" << is_admin
+              << " admin_group=" << oauth_cfg_.admin_group << "\n";
 
     auto session_id = generate_session_id();
     auto expires = std::chrono::system_clock::now() + std::chrono::hours(8);

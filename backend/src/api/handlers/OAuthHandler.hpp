@@ -27,6 +27,7 @@ public:
           users_(users), oauth_cfg_(oauth_cfg) {}
 
     crow::response handle_login(const crow::request& req);
+    crow::response handle_login_json(const crow::request& req);
     crow::response handle_callback(const crow::request& req);
     crow::response handle_logout(const crow::request& req,
                                   const AuthMiddleware::context& ctx);

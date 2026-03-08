@@ -1,33 +1,6 @@
 #include "Router.hpp"
 
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-
 namespace license_server {
-
-namespace {
-
-crow::response serve_static_file(const std::string& static_dir, const std::string& path) {
-    auto full = static_dir + "/" + path;
-    if (!std::filesystem::exists(full))
-        return crow::response(404);
-    std::ifstream f(full, std::ios::binary);
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    std::string ext = std::filesystem::path(full).extension().string();
-    std::string mime = "application/octet-stream";
-    if (ext == ".html") mime = "text/html; charset=utf-8";
-    else if (ext == ".js")  mime = "application/javascript";
-    else if (ext == ".css") mime = "text/css";
-    else if (ext == ".svg") mime = "image/svg+xml";
-    else if (ext == ".ico") mime = "image/x-icon";
-    crow::response res(200, ss.str());
-    res.set_header("Content-Type", mime);
-    return res;
-}
-
-}
 
 void register_routes(CrowApp& app,
                      OAuthHandler& oauth,
@@ -47,6 +20,17 @@ void register_routes(CrowApp& app,
         return oauth.handle_callback(req);
     });
 
+    CROW_ROUTE(app, "/api/v1/auth/login").methods(crow::HTTPMethod::GET)
+    ([&](const crow::request& req) {
+        return oauth.handle_login_json(req);
+    });
+
+    CROW_ROUTE(app, "/api/v1/auth/logout").methods(crow::HTTPMethod::POST)
+    ([&](const crow::request& req) {
+        auto& ctx = app.get_context<AuthMiddleware>(req);
+        return oauth.handle_logout(req, ctx);
+    });
+
     CROW_ROUTE(app, "/oauth/logout").methods(crow::HTTPMethod::POST)
     ([&](const crow::request& req) {
         auto& ctx = app.get_context<AuthMiddleware>(req);
@@ -54,6 +38,12 @@ void register_routes(CrowApp& app,
     });
 
     CROW_ROUTE(app, "/api/v1/me")
+    ([&](const crow::request& req) {
+        auto& ctx = app.get_context<AuthMiddleware>(req);
+        return oauth.handle_me(req, ctx);
+    });
+
+    CROW_ROUTE(app, "/api/v1/auth/me").methods(crow::HTTPMethod::GET)
     ([&](const crow::request& req) {
         auto& ctx = app.get_context<AuthMiddleware>(req);
         return oauth.handle_me(req, ctx);
@@ -179,15 +169,6 @@ void register_routes(CrowApp& app,
         return check_h.floating_checkin(req, ctx);
     });
 
-    CROW_ROUTE(app, "/<path>")
-    ([&](const std::string& path) {
-        return serve_static_file(cfg.server.static_dir, path);
-    });
-
-    CROW_ROUTE(app, "/")
-    ([&]() {
-        return serve_static_file(cfg.server.static_dir, "index.html");
-    });
 }
 
 }

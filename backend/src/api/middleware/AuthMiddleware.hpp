@@ -94,12 +94,17 @@ private:
     const OAuthConfig& oauth_cfg_;
 };
 
+#define REQUIRE_AUTH(ctx) \
+    if (!(ctx).auth.authenticated) return unauthorized(); \
+    if (!(ctx).auth.is_admin)      return forbidden()
+
 inline crow::response unauthorized(const std::string& msg = "Unauthorized") {
     crow::response res(401);
     res.set_header("Content-Type", "application/json");
     res.body = "{\"error\":\"" + msg + "\"}";
     return res;
 }
+
 
 inline crow::response forbidden(const std::string& msg = "Forbidden") {
     crow::response res(403);

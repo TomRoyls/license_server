@@ -48,6 +48,7 @@ public:
                                     ResetPeriod reset_period);
 
     std::optional<FullLicense>  find_full_license(int64_t id);
+    std::vector<FullLicense>    list_all();
     std::vector<FullLicense>    list_for_owner(OwnerType owner_type, int64_t owner_id);
     std::vector<FullLicense>    list_for_app(int64_t app_id);
     bool                        deactivate(int64_t license_id);

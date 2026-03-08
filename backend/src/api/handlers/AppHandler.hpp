@@ -26,7 +26,7 @@ public:
     explicit AppHandler(AppService& apps) : apps_(apps) {}
 
     crow::response list(const crow::request&, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto all = apps_.list_all();
         nlohmann::json arr = nlohmann::json::array();
         for (auto& a : all) arr.push_back(app_to_json(a));
@@ -34,7 +34,7 @@ public:
     }
 
     crow::response create(const crow::request& req, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded() || !body.contains("slug") || !body.contains("name"))
             return bad_request("Missing slug or name");
@@ -45,14 +45,14 @@ public:
     }
 
     crow::response get(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto app = apps_.find_by_id(id);
         if (!app) return not_found();
         return json_ok(app_to_json(*app));
     }
 
     crow::response update(const crow::request& req, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded() || !body.contains("name"))
             return bad_request("Missing name");
@@ -64,7 +64,7 @@ public:
     }
 
     crow::response remove(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         if (!apps_.remove(id)) return not_found();
         return crow::response(204);
     }

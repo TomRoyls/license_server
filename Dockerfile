@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 
-FROM debian:bookworm-slim AS backend-build
+FROM ubuntu:25.04 AS backend-build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -28,11 +28,11 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build --parallel "$(nproc)"
 
 
-FROM debian:bookworm-slim AS runtime
+FROM ubuntu:25.04 AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
-    libcurl4 \
+    libcurl4t64 \
     libsqlite3-0 \
     libmariadb3 \
     ca-certificates \

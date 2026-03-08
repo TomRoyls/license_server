@@ -19,9 +19,10 @@ inline nlohmann::json license_to_json(const FullLicense& fl) {
         {"license_type", to_string(o.license_type)},
         {"owner_type",   to_string(o.owner_type)},
         {"owner_id",     o.owner_id},
-        {"is_active",    o.is_active},
+        {"active",       o.is_active},
         {"created_at",   format_timestamp(o.created_at)},
         {"app_ids",      o.app_ids},
+        {"apps",         nlohmann::json::array()},
     };
     if (fl.subscription) {
         auto& s = *fl.subscription;
@@ -53,7 +54,7 @@ public:
     explicit LicenseHandler(LicenseService& licenses) : licenses_(licenses) {}
 
     crow::response list(const crow::request& req, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto params = crow::query_string(req.url_params);
         nlohmann::json arr = nlohmann::json::array();
 
@@ -61,14 +62,14 @@ public:
             auto lics = licenses_.list_for_app(std::stoll(params.get("app_id")));
             for (auto& fl : lics) arr.push_back(license_to_json(fl));
         } else {
-            auto lics = licenses_.list_for_owner(OwnerType::User, 0);
+            auto lics = licenses_.list_all();
             for (auto& fl : lics) arr.push_back(license_to_json(fl));
         }
         return json_ok(arr);
     }
 
     crow::response create(const crow::request& req, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded()) return bad_request("Invalid JSON");
 
@@ -110,20 +111,20 @@ public:
     }
 
     crow::response get(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto fl = licenses_.find_full_license(id);
         if (!fl) return not_found();
         return json_ok(license_to_json(*fl));
     }
 
     crow::response deactivate(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         if (!licenses_.deactivate(id)) return not_found();
         return crow::response(204);
     }
 
     crow::response remove(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         if (!licenses_.remove(id)) return not_found();
         return crow::response(204);
     }

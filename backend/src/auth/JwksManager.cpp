@@ -1,5 +1,6 @@
 #include "JwksManager.hpp"
 
+#include <iostream>
 #include <stdexcept>
 
 #include <nlohmann/json.hpp>
@@ -13,7 +14,12 @@ using json = nlohmann::json;
 JwksManager::JwksManager(const JwtConfig& cfg) : cfg_(cfg) {
     last_refresh_ = std::chrono::steady_clock::time_point{};
     if (!cfg_.jwks_url.empty()) {
-        fetch_and_parse(cfg_.jwks_url);
+        try {
+            fetch_and_parse(cfg_.jwks_url);
+        } catch (const std::exception& e) {
+            std::cerr << "[auth] JWKS initial fetch failed (will retry on demand): "
+                      << e.what() << "\n";
+        }
     }
 }
 

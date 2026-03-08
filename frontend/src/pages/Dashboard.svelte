@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { user, loading, isAdmin, fetchUser } from '../stores';
+  import { authState, isAdmin, fetchUser } from '../stores.svelte';
   import { appsApi, licensesApi, groupsApi } from '../api';
   import type { App, License, Group } from '../types';
 
@@ -9,7 +9,7 @@
   let groups = $state<Group[]>([]);
 
   onMount(async () => {
-    if (!user) {
+    if (!authState.user) {
       await fetchUser();
     }
     if (isAdmin()) {
@@ -32,25 +32,25 @@
 
 <div class="dashboard">
   <div class="user-info">
-    {#if user}
+    {#if authState.user}
       <div class="user-card">
-        <h2>{user.name}</h2>
-        <p>{user.email}</p>
-        {#if user.is_admin}
+        <h2>{authState.user.name}</h2>
+        <p>{authState.user.email}</p>
+        {#if authState.user.is_admin}
           <span class="badge admin">Global Admin</span>
         {/if}
-        {#if user.groups && user.groups.length > 0}
+        {#if authState.user.groups && authState.user.groups.length > 0}
           <div class="groups">
             <strong>Groups:</strong>
             <ul>
-              {#each user.groups as group}
+              {#each authState.user.groups as group}
                 <li>{group.name}</li>
               {/each}
             </ul>
           </div>
         {/if}
       </div>
-    {:else if loading}
+    {:else if authState.loading}
       <p>Loading user info...</p>
     {:else}
       <p>Not logged in</p>

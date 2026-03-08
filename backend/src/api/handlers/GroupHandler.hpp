@@ -22,7 +22,7 @@ public:
         : groups_(groups), licenses_(licenses), cfg_(cfg) {}
 
     crow::response list(const crow::request&, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto all = groups_.list_all();
         nlohmann::json arr = nlohmann::json::array();
         for (auto& g : all) arr.push_back(group_to_json(g));
@@ -30,7 +30,7 @@ public:
     }
 
     crow::response create(const crow::request& req, const AuthMiddleware::context& ctx) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded()) return bad_request("Invalid JSON");
         auto g = groups_.create(body.value("external_id", ""), body.value("name", ""));
@@ -38,14 +38,14 @@ public:
     }
 
     crow::response get(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto g = groups_.find_by_id(id);
         if (!g) return not_found();
         return json_ok(group_to_json(*g));
     }
 
     crow::response members(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         auto ms = groups_.members(id);
         nlohmann::json arr = nlohmann::json::array();
         for (auto& u : ms) arr.push_back({{"id", u.id}, {"external_id", u.external_id}, {"email", u.email.value_or("")}});
@@ -74,7 +74,7 @@ public:
     }
 
     crow::response remove(const crow::request&, const AuthMiddleware::context& ctx, int64_t id) {
-        if (!ctx.auth.is_admin) return forbidden();
+        REQUIRE_AUTH(ctx);
         if (!groups_.remove(id)) return not_found();
         return crow::response(204);
     }

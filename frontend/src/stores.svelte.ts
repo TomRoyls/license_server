@@ -1,20 +1,28 @@
 import { authApi } from './api';
 import type { User } from './types';
 
-export const user = $state<User | null>(null);
-export const loading = $state(false);
-export const error = $state<string | null>(null);
+// Svelte 5: module-level reactive state must be wrapped in an object
+// to allow mutation across module boundaries
+export const authState = $state<{
+  user: User | null;
+  loading: boolean;
+  error: string | null;
+}>({
+  user: null,
+  loading: false,
+  error: null,
+});
 
 export async function fetchUser() {
-  loading = true;
-  error = null;
+  authState.loading = true;
+  authState.error = null;
   try {
-    user = await authApi.getMe();
+    authState.user = await authApi.getMe();
   } catch (e) {
     console.error('Failed to fetch user:', e);
-    user = null;
+    authState.user = null;
   } finally {
-    loading = false;
+    authState.loading = false;
   }
 }
 
@@ -24,13 +32,13 @@ export async function logout() {
   } catch (e) {
     console.error('Logout failed:', e);
   } finally {
-    user = null;
+    authState.user = null;
     window.location.hash = '#/login';
   }
 }
 
 export function isAdmin() {
-  return user?.is_admin ?? false;
+  return authState.user?.is_admin ?? false;
 }
 
 export function canAccessApps() {
@@ -42,5 +50,5 @@ export function canAccessLicenses() {
 }
 
 export function canAccessGroups(groupId?: number) {
-  return isAdmin() || (user?.groups?.some(g => g.id === groupId) ?? false);
+  return isAdmin() || (authState.user?.groups?.some(g => g.id === groupId) ?? false);
 }

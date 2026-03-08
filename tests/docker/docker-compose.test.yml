@@ -1,0 +1,74 @@
+services:
+  mock-oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    network_mode: host
+    environment:
+      SERVER_HOSTNAME: localhost
+      SERVER_PORT: "9000"
+      JSON_CONFIG: |
+        {
+          "interactiveLogin": false,
+          "httpServer": "NettyWrapper",
+          "tokenCallbacks": [
+            {
+              "issuerId": "default",
+              "tokenExpiry": 3600,
+              "requestMappings": [
+                {
+                  "requestParam": "grant_type",
+                  "match": "authorization_code",
+                  "claims": {
+                    "sub": "test-admin-user",
+                    "email": "admin@example.com",
+                    "name": "Test Admin",
+                    "groups": ["license-admins"],
+                    "aud": "license-server"
+                  }
+                },
+                {
+                  "requestParam": "grant_type",
+                  "match": "client_credentials",
+                  "claims": {
+                    "sub": "test-admin-user",
+                    "email": "admin@example.com",
+                    "name": "Test Admin",
+                    "groups": ["license-admins"],
+                    "aud": "license-server"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+    healthcheck:
+      disable: true
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      LS_DB_TYPE: sqlite
+      LS_DB_PATH: /tmp/test.db
+      LS_OAUTH_DISCOVERY_URL: http://mock-oidc:8080/default/.well-known/openid-configuration
+      LS_OAUTH_CLIENT_ID: license-server
+      LS_OAUTH_CLIENT_SECRET: test-secret
+      LS_OAUTH_REDIRECT_URI: http://localhost:8080/oauth/callback
+      LS_JWT_KEY_SOURCE: jwks
+      LS_JWT_JWKS_URL: http://mock-oidc:8080/default/jwks
+      LS_JWT_ISSUER: http://mock-oidc:8080/default
+      LS_JWT_AUDIENCE: license-server
+      LS_SERVER_HOST: "0.0.0.0"
+      LS_SERVER_PORT: "8080"
+      LS_STATIC_DIR: /app/static
+      LS_OAUTH_ADMIN_GROUP: license-admins
+    depends_on:
+      - mock-oidc
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --server-response http://localhost:8080/ 2>&1 | grep -q 'HTTP/'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s

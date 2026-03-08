@@ -92,13 +92,7 @@ int main(int argc, char* argv[]) {
     }
 
     // ── Auth ──────────────────────────────────────────────────────────────────
-    std::shared_ptr<JwksManager> jwks;
-    try {
-        jwks = std::make_shared<JwksManager>(cfg.jwt);
-    } catch (const std::exception& e) {
-        std::cerr << "[auth] Failed to create JWKS manager: " << e.what() << "\n";
-        return 1;
-    }
+    auto jwks = std::make_shared<JwksManager>(cfg.jwt);
 
     JwtVerifier verifier(cfg.jwt, cfg.oauth.groups_claim, jwks);
 
@@ -130,92 +124,63 @@ int main(int argc, char* argv[]) {
         crow::logger::setLogLevel(crow::LogLevel::Warning);
     }
 
-    // ── Static file serving ────────────────────────────────────────────────────
-    // Serve frontend SPA and assets from static_dir
+    // ── API Routes ────────────────────────────────────────────────────────────
+    register_routes(crow_app, oauth_handler, app_handler, lic_handler,
+                    grp_handler, chk_handler, cfg);
+
     const std::string& static_dir = cfg.server.static_dir;
     if (fs::exists(static_dir) && fs::is_directory(static_dir)) {
-        // Serve /assets/* static files
-        CROW_ROUTE(crow_app, "/assets/<path>")
-        ([&static_dir](const crow::request&, crow::response& res, std::string path) {
-            auto file_path = fs::path(static_dir) / "assets" / path;
-            // Resolve symlinks and ensure we stay within static_dir
+        auto serve_file = [&static_dir](const std::string& rel_path, crow::response& res) {
+            auto file_path = fs::path(static_dir) / rel_path;
             std::error_code ec;
             auto canonical = fs::canonical(file_path, ec);
             auto base      = fs::canonical(fs::path(static_dir), ec);
-            if (ec || canonical.string().find(base.string()) != 0) {
-                res.code = 403;
-                res.end();
-                return;
-            }
-            if (!fs::is_regular_file(canonical)) {
-                res.code = 404;
-                res.end();
-                return;
-            }
-            res.set_static_file_info_unsafe(canonical.string());
-            res.end();
-        });
-
-        // Serve favicon
-        CROW_ROUTE(crow_app, "/favicon.ico")
-        ([&static_dir](const crow::request&, crow::response& res) {
-            auto file_path = fs::path(static_dir) / "favicon.ico";
-            if (fs::is_regular_file(file_path)) {
-                res.set_static_file_info_unsafe(file_path.string());
+            if (!ec && fs::is_regular_file(canonical)
+                    && canonical.string().find(base.string()) == 0) {
+                std::ifstream f(canonical, std::ios::binary);
+                std::ostringstream ss; ss << f.rdbuf();
+                res.body = ss.str();
+                std::string ext = canonical.extension().string();
+                if (ext == ".html")       res.set_header("Content-Type", "text/html; charset=utf-8");
+                else if (ext == ".js")    res.set_header("Content-Type", "application/javascript");
+                else if (ext == ".css")   res.set_header("Content-Type", "text/css");
+                else if (ext == ".svg")   res.set_header("Content-Type", "image/svg+xml");
+                else if (ext == ".ico")   res.set_header("Content-Type", "image/x-icon");
+                else if (ext == ".woff2") res.set_header("Content-Type", "font/woff2");
+                else                      res.set_header("Content-Type", "application/octet-stream");
+                res.code = 200;
             } else {
                 res.code = 404;
             }
             res.end();
-        });
+        };
 
-        // All remaining non-API routes: serve SPA index.html
-        // (registered last so API routes take precedence)
-        CROW_ROUTE(crow_app, "/<path>")
-        ([&static_dir](const crow::request& req, crow::response& res, std::string path) {
-            // Don't hijack API routes
-            if (path.find("api/") == 0 || path.find("auth/") == 0) {
-                res.code = 404;
-                res.end();
-                return;
-            }
-            (void)path;
-            (void)req;
-            auto index = fs::path(static_dir) / "index.html";
-            if (fs::is_regular_file(index)) {
-                res.set_static_file_info_unsafe(index.string());
-            } else {
-                res.code = 404;
-                res.body = "Frontend not built";
-            }
-            res.end();
+        CROW_ROUTE(crow_app, "/assets/<path>")
+        ([serve_file](const crow::request&, crow::response& res, std::string path) {
+            serve_file("assets/" + path, res);
         });
 
         CROW_ROUTE(crow_app, "/")
-        ([&static_dir](const crow::request&, crow::response& res) {
-            auto index = fs::path(static_dir) / "index.html";
-            if (fs::is_regular_file(index)) {
-                res.set_static_file_info_unsafe(index.string());
+        ([&static_dir, serve_file](const crow::request&, crow::response& res) {
+            serve_file("index.html", res);
+        });
+
+        CROW_ROUTE(crow_app, "/<path>")
+        ([&static_dir, serve_file](const crow::request&, crow::response& res, std::string path) {
+            auto file_path = fs::path(static_dir) / path;
+            if (fs::is_regular_file(file_path)) {
+                serve_file(path, res);
             } else {
-                res.code = 200;
-                res.body = "License Server is running";
+                serve_file("index.html", res);
             }
-            res.end();
         });
 
         std::cout << "[static] Serving frontend from " << static_dir << "\n";
     } else {
-        std::cout << "[static] No static directory found at " << static_dir
-                  << " — frontend will not be served\n";
-
+        std::cout << "[static] No static dir at " << static_dir << "\n";
         CROW_ROUTE(crow_app, "/")
-        ([]() {
-            return crow::response(200, "License Server is running (no frontend built)");
-        });
+        ([]() { return crow::response(200, "License Server running"); });
     }
-
-    // ── API Routes ────────────────────────────────────────────────────────────
-    register_routes(crow_app, oauth_handler, app_handler, lic_handler,
-                    grp_handler, chk_handler, cfg);
 
     // ── Signal handling (graceful shutdown) ───────────────────────────────────
     std::signal(SIGINT,  [](int) { g_running.store(false, std::memory_order_relaxed); });

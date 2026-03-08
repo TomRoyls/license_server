@@ -186,6 +186,21 @@ std::optional<FullLicense> LicenseService::find_full_license(int64_t id) {
     return result;
 }
 
+std::vector<FullLicense> LicenseService::list_all() {
+    std::vector<int64_t> ids;
+    db_.execute([&](auto& conn) {
+        db::LicenseObjects lo;
+        for (const auto& row : conn(sqlpp::select(lo.id).from(lo)))
+            ids.push_back(row.id);
+    });
+    std::vector<FullLicense> results;
+    for (auto id : ids) {
+        auto fl = find_full_license(id);
+        if (fl) results.push_back(std::move(*fl));
+    }
+    return results;
+}
+
 std::vector<FullLicense> LicenseService::list_for_owner(OwnerType owner_type, int64_t owner_id) {
     std::vector<int64_t> ids;
     db_.execute([&](auto& conn) {

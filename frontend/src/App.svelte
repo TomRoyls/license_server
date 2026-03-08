@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentRoute, navigate } from './router';
-  import { user, fetchUser, logout, isAdmin, canAccessApps, canAccessLicenses, canAccessGroups } from './stores';
+  import { authState, fetchUser, logout, isAdmin, canAccessApps, canAccessLicenses, canAccessGroups } from './stores.svelte';
   import Login from './pages/Login.svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Apps from './pages/Apps.svelte';
@@ -11,8 +11,11 @@
   let currentRoute = $state(getCurrentRoute().route);
   let params = $state(getCurrentRoute().params);
 
-  onMount(() => {
-    fetchUser();
+  let authReady = $state(false);
+
+  onMount(async () => {
+    await fetchUser();
+    authReady = true;
     window.addEventListener('hashchange', handleHashChange);
   });
 
@@ -29,7 +32,7 @@
     <nav>
       <div class="nav-brand">License Server</div>
       <div class="nav-links">
-        {#if user}
+        {#if authState.user}
           <button onclick={() => navigate('/')}>Dashboard</button>
           {#if canAccessApps()}
             <button onclick={() => navigate('/apps')}>Apps</button>
@@ -48,7 +51,9 @@
     </nav>
 
     <div class="content">
-      {#if currentRoute === '/'}
+      {#if !authReady}
+        <p>Loading...</p>
+      {:else if currentRoute === '/'}
         <Dashboard />
       {:else if currentRoute === '/apps'}
         <Apps />

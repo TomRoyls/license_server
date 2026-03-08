@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { canAccessGroups } from '../stores';
+  import { canAccessGroups } from '../stores.svelte';
   import { groupsApi, licensesApi, ApiError } from '../api';
   import type { Group, License, User } from '../types';
 

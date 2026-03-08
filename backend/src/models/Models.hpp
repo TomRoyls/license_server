@@ -74,20 +74,20 @@ struct LicenseObject {
 };
 
 struct LicenseAssignment {
-    int64_t     id{0};
-    int64_t     license_id{0};
-    OwnerType   owner_type{OwnerType::User};
-    int64_t     owner_id{0};
-    Timestamp   assigned_at;
+    int64_t  id{0};
+    int64_t  license_id{0};
+    OwnerType owner_type{OwnerType::User};
+    int64_t  owner_id{0};
+    std::optional<Timestamp> start_date;
+    std::optional<Timestamp> end_date;
+    std::optional<Timestamp> renew_date;
+    Timestamp assigned_at;
 };
 
 struct Subscription {
-    int64_t              license_id{0};
-    Timestamp            start_date;
-    std::optional<Timestamp> end_date;
-    std::optional<Timestamp> renew_date;
-    int32_t              seats{1};
-    bool                 is_floating{false};
+    int64_t license_id{0};
+    int32_t seats{1};
+    bool    is_floating{false};
 };
 
 struct TokenPool {

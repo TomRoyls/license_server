@@ -47,7 +47,10 @@ public:
 
     LicenseAssignment            assign(int64_t license_id,
                                         OwnerType owner_type,
-                                        int64_t owner_id);
+                                        int64_t owner_id,
+                                        std::optional<Timestamp> start_date = std::nullopt,
+                                        std::optional<Timestamp> end_date   = std::nullopt,
+                                        std::optional<Timestamp> renew_date = std::nullopt);
     bool                         unassign(int64_t assignment_id);
     std::vector<LicenseAssignment> list_assignments(int64_t license_id);
 
@@ -71,8 +74,8 @@ private:
     Database&          db_;
     FreeQuotaConfig    fq_cfg_;
 
-    bool check_subscription(const LicenseObject& lic, int64_t user_id,
-                             const std::vector<int64_t>& user_group_ids,
+    bool check_subscription(const LicenseObject& lic,
+                             const LicenseAssignment& assignment,
                              LicenseCheckResult& out);
     bool check_tokens(const LicenseObject& lic, int64_t user_id,
                       LicenseCheckResult& out);

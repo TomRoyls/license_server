@@ -47,14 +47,14 @@ CREATE TABLE IF NOT EXISTS license_assignments (
     license_id  INTEGER NOT NULL REFERENCES license_objects(id) ON DELETE CASCADE,
     owner_type  TEXT    NOT NULL,
     owner_id    INTEGER NOT NULL,
+    start_date  DATETIME,
+    end_date    DATETIME,
+    renew_date  DATETIME,
     assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(license_id, owner_type, owner_id)
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
     license_id  INTEGER PRIMARY KEY REFERENCES license_objects(id) ON DELETE CASCADE,
-    start_date  DATETIME NOT NULL,
-    end_date    DATETIME,
-    renew_date  DATETIME,
     seats       INTEGER  NOT NULL DEFAULT 1,
     is_floating INTEGER  NOT NULL DEFAULT 0
 );
@@ -149,15 +149,15 @@ CREATE TABLE IF NOT EXISTS license_assignments (
     license_id  BIGINT UNSIGNED NOT NULL,
     owner_type  VARCHAR(10)  NOT NULL,
     owner_id    BIGINT UNSIGNED NOT NULL,
+    start_date  DATETIME,
+    end_date    DATETIME,
+    renew_date  DATETIME,
     assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_la (license_id, owner_type, owner_id),
     CONSTRAINT fk_la_license FOREIGN KEY (license_id) REFERENCES license_objects(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
     license_id  BIGINT UNSIGNED PRIMARY KEY,
-    start_date  DATETIME NOT NULL,
-    end_date    DATETIME,
-    renew_date  DATETIME,
     seats       INT NOT NULL DEFAULT 1,
     is_floating TINYINT(1) NOT NULL DEFAULT 0,
     CONSTRAINT fk_sub_license FOREIGN KEY (license_id) REFERENCES license_objects(id) ON DELETE CASCADE

@@ -99,6 +99,21 @@ struct LicenseAssignments_ {
         using data_type  = ::sqlpp::integral;
         using has_default = std::false_type;
     };
+    struct StartDate {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(start_date, startDate);
+        using data_type  = std::optional<::sqlpp::timestamp>;
+        using has_default = std::true_type;
+    };
+    struct EndDate {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(end_date, endDate);
+        using data_type  = std::optional<::sqlpp::timestamp>;
+        using has_default = std::true_type;
+    };
+    struct RenewDate {
+        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(renew_date, renewDate);
+        using data_type  = std::optional<::sqlpp::timestamp>;
+        using has_default = std::true_type;
+    };
     struct AssignedAt {
         SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(assigned_at, assignedAt);
         using data_type  = ::sqlpp::timestamp;
@@ -106,7 +121,7 @@ struct LicenseAssignments_ {
     };
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(license_assignments, licenseAssignments);
     template<typename T>
-    using _table_columns = sqlpp::table_columns<T, Id, LicenseId, OwnerType, OwnerId, AssignedAt>;
+    using _table_columns = sqlpp::table_columns<T, Id, LicenseId, OwnerType, OwnerId, StartDate, EndDate, RenewDate, AssignedAt>;
     using _required_insert_columns = sqlpp::detail::type_set<
         sqlpp::column_t<sqlpp::table_t<LicenseAssignments_>, LicenseId>,
         sqlpp::column_t<sqlpp::table_t<LicenseAssignments_>, OwnerType>,
@@ -120,21 +135,6 @@ struct Subscriptions_ {
         using data_type  = ::sqlpp::integral;
         using has_default = std::false_type;
     };
-    struct StartDate {
-        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(start_date, startDate);
-        using data_type  = ::sqlpp::timestamp;
-        using has_default = std::false_type;
-    };
-    struct EndDate {
-        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(end_date, endDate);
-        using data_type  = std::optional<::sqlpp::timestamp>;
-        using has_default = std::true_type;
-    };
-    struct RenewDate {
-        SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(renew_date, renewDate);
-        using data_type  = std::optional<::sqlpp::timestamp>;
-        using has_default = std::true_type;
-    };
     struct Seats {
         SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(seats, seats);
         using data_type  = ::sqlpp::integral;
@@ -147,10 +147,9 @@ struct Subscriptions_ {
     };
     SQLPP_CREATE_NAME_TAG_FOR_SQL_AND_CPP(subscriptions, subscriptions);
     template<typename T>
-    using _table_columns = sqlpp::table_columns<T, LicenseId, StartDate, EndDate, RenewDate, Seats, IsFloating>;
+    using _table_columns = sqlpp::table_columns<T, LicenseId, Seats, IsFloating>;
     using _required_insert_columns = sqlpp::detail::type_set<
-        sqlpp::column_t<sqlpp::table_t<Subscriptions_>, LicenseId>,
-        sqlpp::column_t<sqlpp::table_t<Subscriptions_>, StartDate>>;
+        sqlpp::column_t<sqlpp::table_t<Subscriptions_>, LicenseId>>;
 };
 using Subscriptions = ::sqlpp::table_t<Subscriptions_>;
 

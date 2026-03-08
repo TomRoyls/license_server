@@ -25,8 +25,6 @@
     name: '',
     license_type: 'subscription' as LicenseType,
     app_ids: [] as number[],
-    start_date: '',
-    end_date: '',
     seats: 1,
     is_floating: false,
     initial_balance: 0,
@@ -37,6 +35,9 @@
   let assignForm = $state({
     owner_type: 'user' as 'user' | 'group',
     owner_id: 0,
+    start_date: '',
+    end_date: '',
+    renew_date: '',
   });
 
   onMount(async () => {
@@ -82,8 +83,6 @@
       name: '',
       license_type: 'subscription',
       app_ids: [],
-      start_date: '',
-      end_date: '',
       seats: 1,
       is_floating: false,
       initial_balance: 0,
@@ -108,8 +107,6 @@
 
       if (formData.license_type === 'subscription' || formData.license_type === 'perpetual' || formData.license_type === 'addon') {
         payload.subscription = {
-          start_date: formData.start_date ? formData.start_date + 'T00:00:00Z' : new Date().toISOString(),
-          end_date: formData.end_date ? formData.end_date + 'T00:00:00Z' : null,
           seats: formData.seats,
           is_floating: formData.is_floating,
         };
@@ -160,7 +157,7 @@
 
   function openAssignModal(licenseId: number) {
     assignTargetId = licenseId;
-    assignForm = { owner_type: 'user', owner_id: 0 };
+    assignForm = { owner_type: 'user', owner_id: 0, start_date: '', end_date: '', renew_date: '' };
     showAssignModal = true;
   }
 
@@ -171,10 +168,14 @@
     }
     saving = true;
     try {
-      await licensesApi.assign(assignTargetId, {
+      const assignPayload: Parameters<typeof licensesApi.assign>[1] = {
         owner_type: assignForm.owner_type,
         owner_id: assignForm.owner_id,
-      });
+      };
+      if (assignForm.start_date) assignPayload.start_date = assignForm.start_date + 'T00:00:00Z';
+      if (assignForm.end_date)   assignPayload.end_date   = assignForm.end_date   + 'T00:00:00Z';
+      if (assignForm.renew_date) assignPayload.renew_date = assignForm.renew_date + 'T00:00:00Z';
+      await licensesApi.assign(assignTargetId, assignPayload);
       showAssignModal = false;
       assignTargetId = null;
       await loadData();
@@ -317,14 +318,6 @@
           <div class="form-section">
             <h4>Subscription Details</h4>
             <div class="form-group">
-              <label>Start Date</label>
-              <input type="date" bind:value={formData.start_date} />
-            </div>
-            <div class="form-group">
-              <label>End Date</label>
-              <input type="date" bind:value={formData.end_date} />
-            </div>
-            <div class="form-group">
               <label>Seats</label>
               <input type="number" bind:value={formData.seats} min="1" />
             </div>
@@ -400,6 +393,20 @@
           <div class="form-group">
             <label>User ID</label>
             <input type="number" bind:value={assignForm.owner_id} min="1" required />
+          </div>
+        {/if}
+        {#if assignTargetId && licenses.find(l => l.id === assignTargetId)?.license_type !== 'token' && licenses.find(l => l.id === assignTargetId)?.license_type !== 'free_quota'}
+          <div class="form-group">
+            <label>Start Date</label>
+            <input type="date" bind:value={assignForm.start_date} />
+          </div>
+          <div class="form-group">
+            <label>End Date</label>
+            <input type="date" bind:value={assignForm.end_date} />
+          </div>
+          <div class="form-group">
+            <label>Renew Date</label>
+            <input type="date" bind:value={assignForm.renew_date} />
           </div>
         {/if}
         <div class="form-actions">

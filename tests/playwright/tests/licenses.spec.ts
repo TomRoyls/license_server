@@ -43,7 +43,7 @@ test.describe('Licenses Management', () => {
         license_type: 'subscription',
         name: 'Basic Plan',
         app_ids: [appId],
-        subscription: { seats: 10, start_date: '2024-01-01T00:00:00Z' },
+        subscription: { seats: 10 },
       },
     });
     expect(res.status()).toBe(201);
@@ -169,11 +169,43 @@ test.describe('Licenses Management', () => {
     expect(assignment.owner_type).toBe('user');
     expect(assignment.owner_id).toBe(1);
     expect(assignment.license_id).toBe(license.id);
+    expect('start_date' in assignment).toBeTruthy();
+    expect('end_date' in assignment).toBeTruthy();
+    expect('renew_date' in assignment).toBeTruthy();
 
     const getRes = await page.request.get(`${APP_URL}/api/v1/licenses/${license.id}`);
     const full = await getRes.json();
     expect(full.assignments.length).toBe(1);
     expect(full.assignments[0].owner_type).toBe('user');
+
+    await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
+  });
+
+  test('assign subscription license with dates', async ({ page }) => {
+    const createRes = await page.request.post(`${APP_URL}/api/v1/licenses`, {
+      data: {
+        license_type: 'subscription',
+        name: 'Dated Subscription',
+        app_ids: [appId],
+        subscription: { seats: 5 },
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const license = await createRes.json();
+
+    const assignRes = await page.request.post(`${APP_URL}/api/v1/licenses/${license.id}/assignments`, {
+      data: {
+        owner_type: 'user',
+        owner_id: 1,
+        start_date: '2024-01-01T00:00:00Z',
+        end_date: '2025-01-01T00:00:00Z',
+      },
+    });
+    expect(assignRes.status()).toBe(201);
+    const assignment = await assignRes.json();
+    expect(assignment.start_date).not.toBeNull();
+    expect(assignment.end_date).not.toBeNull();
+    expect(assignment.renew_date).toBeNull();
 
     await page.request.delete(`${APP_URL}/api/v1/licenses/${license.id}`);
   });
@@ -184,7 +216,7 @@ test.describe('Licenses Management', () => {
         license_type: 'subscription',
         name: 'Multi-User License',
         app_ids: [appId],
-        subscription: { seats: 50, start_date: '2024-01-01T00:00:00Z' },
+        subscription: { seats: 50 },
       },
     });
     expect(createRes.status()).toBe(201);
@@ -240,7 +272,7 @@ test.describe('Licenses Management', () => {
         license_type: 'subscription',
         name: 'UI Visible License',
         app_ids: [appId],
-        subscription: { seats: 5, start_date: '2024-01-01T00:00:00Z' },
+        subscription: { seats: 5 },
       },
     });
     expect(createRes.status()).toBe(201);

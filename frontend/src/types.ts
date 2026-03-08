@@ -33,6 +33,9 @@ export interface LicenseAssignment {
   license_id: number;
   owner_type: OwnerType;
   owner_id: number;
+  start_date: string | null;
+  end_date: string | null;
+  renew_date: string | null;
   assigned_at: string;
 }
 
@@ -47,9 +50,6 @@ export interface License {
   assignments: LicenseAssignment[];
 
   subscription?: {
-    start_date: string;
-    end_date: string | null;
-    renew_date: string | null;
     seats: number;
     is_floating: boolean;
   };
@@ -88,8 +88,6 @@ export interface CreateLicenseRequest {
   app_ids: number[];
 
   subscription?: {
-    start_date?: string;
-    end_date?: string;
     seats?: number;
     is_floating?: boolean;
   };
@@ -103,6 +101,9 @@ export interface CreateLicenseRequest {
 export interface CreateAssignmentRequest {
   owner_type: OwnerType;
   owner_id: number;
+  start_date?: string;
+  end_date?: string;
+  renew_date?: string;
 }
 
 export interface CreateGroupRequest {

@@ -25,10 +25,13 @@ LicenseObject LicenseService::row_to_license(const Row& row) {
 template<typename Row>
 LicenseAssignment LicenseService::row_to_assignment(const Row& row) {
     LicenseAssignment a;
-    a.id         = row.id;
-    a.license_id = row.licenseId;
-    a.owner_type = owner_type_from_string(std::string(row.ownerType));
-    a.owner_id   = row.ownerId;
+    a.id          = row.id;
+    a.license_id  = row.licenseId;
+    a.owner_type  = owner_type_from_string(std::string(row.ownerType));
+    a.owner_id    = row.ownerId;
+    a.start_date  = row.startDate.has_value() ? std::make_optional(row.startDate.value()) : std::nullopt;
+    a.end_date    = row.endDate.has_value()   ? std::make_optional(row.endDate.value())   : std::nullopt;
+    a.renew_date  = row.renewDate.has_value() ? std::make_optional(row.renewDate.value()) : std::nullopt;
     a.assigned_at = row.assignedAt;
     return a;
 }
@@ -79,7 +82,10 @@ LicenseObject LicenseService::create_license(const std::string& name,
 
 LicenseAssignment LicenseService::assign(int64_t license_id,
                                           OwnerType owner_type,
-                                          int64_t owner_id) {
+                                          int64_t owner_id,
+                                          std::optional<Timestamp> start_date,
+                                          std::optional<Timestamp> end_date,
+                                          std::optional<Timestamp> renew_date) {
     int64_t new_id = 0;
     auto now_tp = std::chrono::system_clock::now();
     db_.execute([&](auto& conn) {
@@ -88,6 +94,9 @@ LicenseAssignment LicenseService::assign(int64_t license_id,
             la.licenseId  = license_id,
             la.ownerType  = to_string(owner_type),
             la.ownerId    = owner_id,
+            la.startDate  = start_date,
+            la.endDate    = end_date,
+            la.renewDate  = renew_date,
             la.assignedAt = now_tp
         ));
         new_id = static_cast<int64_t>(res.last_insert_id);
@@ -97,6 +106,9 @@ LicenseAssignment LicenseService::assign(int64_t license_id,
     a.license_id  = license_id;
     a.owner_type  = owner_type;
     a.owner_id    = owner_id;
+    a.start_date  = start_date;
+    a.end_date    = end_date;
+    a.renew_date  = renew_date;
     a.assigned_at = now_tp;
     return a;
 }
@@ -127,9 +139,6 @@ bool LicenseService::attach_subscription(int64_t license_id, const Subscription&
         db::Subscriptions s;
         conn(sqlpp::insert_into(s).set(
             s.licenseId  = license_id,
-            s.startDate  = sub.start_date,
-            s.endDate    = sub.end_date,
-            s.renewDate  = sub.renew_date,
             s.seats      = sub.seats,
             s.isFloating = sub.is_floating
         ));
@@ -187,18 +196,11 @@ std::optional<FullLicense> LicenseService::find_full_license(int64_t id) {
                 db::Subscriptions s;
                 for (const auto& row : conn(
                     sqlpp::select(sqlpp::all_of(s)).from(s).where(s.licenseId == license_id))) {
-                    Subscription sub;
-                    sub.license_id  = row.licenseId;
-                    sub.start_date  = row.startDate;
-                    sub.end_date    = row.endDate.has_value()
-                                      ? std::make_optional(row.endDate.value())
-                                      : std::nullopt;
-                    sub.renew_date  = row.renewDate.has_value()
-                                      ? std::make_optional(row.renewDate.value())
-                                      : std::nullopt;
-                    sub.seats       = static_cast<int32_t>(row.seats);
-                    sub.is_floating = row.isFloating;
-                    fl.subscription = sub;
+                    fl.subscription = Subscription{
+                        .license_id  = row.licenseId,
+                        .seats       = static_cast<int32_t>(row.seats),
+                        .is_floating = row.isFloating,
+                    };
                 }
             });
             break;
@@ -318,26 +320,26 @@ LicenseCheckResult LicenseService::check_access(int64_t app_id,
         auto& lic = fl.object;
         if (!lic.is_active) continue;
 
-        bool owner_match = false;
+        const LicenseAssignment* matching_assignment = nullptr;
         for (const auto& a : fl.assignments) {
             if (a.owner_type == OwnerType::User && a.owner_id == user_id) {
-                owner_match = true;
+                matching_assignment = &a;
                 break;
             }
             if (a.owner_type == OwnerType::Group) {
                 for (auto gid : user_group_ids) {
-                    if (gid == a.owner_id) { owner_match = true; break; }
+                    if (gid == a.owner_id) { matching_assignment = &a; break; }
                 }
             }
-            if (owner_match) break;
+            if (matching_assignment) break;
         }
-        if (!owner_match) continue;
+        if (!matching_assignment) continue;
 
         switch (lic.license_type) {
             case LicenseType::Subscription:
             case LicenseType::Perpetual:
             case LicenseType::Addon:
-                if (check_subscription(lic, user_id, user_group_ids, result)) return result;
+                if (check_subscription(lic, *matching_assignment, result)) return result;
                 break;
             case LicenseType::Token:
                 if (check_tokens(lic, user_id, result)) return result;
@@ -353,8 +355,7 @@ LicenseCheckResult LicenseService::check_access(int64_t app_id,
 }
 
 bool LicenseService::check_subscription(const LicenseObject& lic,
-                                         int64_t,
-                                         const std::vector<int64_t>&,
+                                         const LicenseAssignment& assignment,
                                          LicenseCheckResult& out) {
     bool found = false;
     db_.execute([&](auto& conn) {
@@ -362,8 +363,8 @@ bool LicenseService::check_subscription(const LicenseObject& lic,
         for (const auto& row : conn(
             sqlpp::select(sqlpp::all_of(s)).from(s).where(s.licenseId == lic.id))) {
             auto now_tp = std::chrono::system_clock::now();
-            if (now_tp < row.startDate) continue;
-            if (row.endDate.has_value() && now_tp > row.endDate.value()) continue;
+            if (assignment.start_date.has_value() && now_tp < assignment.start_date.value()) continue;
+            if (assignment.end_date.has_value() && now_tp > assignment.end_date.value()) continue;
             if (row.isFloating) {
                 int64_t active = 0;
                 db_.execute([&](auto& c2) {

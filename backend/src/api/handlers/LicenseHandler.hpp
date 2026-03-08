@@ -17,6 +17,9 @@ inline nlohmann::json assignment_to_json(const LicenseAssignment& a) {
         {"license_id",  a.license_id},
         {"owner_type",  to_string(a.owner_type)},
         {"owner_id",    a.owner_id},
+        {"start_date",  a.start_date  ? nlohmann::json(format_timestamp(*a.start_date))  : nlohmann::json(nullptr)},
+        {"end_date",    a.end_date    ? nlohmann::json(format_timestamp(*a.end_date))    : nlohmann::json(nullptr)},
+        {"renew_date",  a.renew_date  ? nlohmann::json(format_timestamp(*a.renew_date))  : nlohmann::json(nullptr)},
         {"assigned_at", format_timestamp(a.assigned_at)},
     };
 }
@@ -40,9 +43,6 @@ inline nlohmann::json license_to_json(const FullLicense& fl) {
     if (fl.subscription) {
         auto& s = *fl.subscription;
         j["subscription"] = {
-            {"start_date",   format_timestamp(s.start_date)},
-            {"end_date",     s.end_date ? nlohmann::json(format_timestamp(*s.end_date)) : nlohmann::json(nullptr)},
-            {"renew_date",   s.renew_date ? nlohmann::json(format_timestamp(*s.renew_date)) : nlohmann::json(nullptr)},
             {"seats",        s.seats},
             {"is_floating",  s.is_floating},
         };
@@ -100,9 +100,6 @@ public:
                 auto& sd = body["subscription"];
                 Subscription sub;
                 sub.license_id  = lic.id;
-                sub.start_date  = parse_timestamp(sd.value("start_date", format_timestamp(std::chrono::system_clock::now())));
-                if (sd.contains("end_date") && !sd["end_date"].is_null())
-                    sub.end_date = parse_timestamp(sd["end_date"].get<std::string>());
                 sub.seats       = sd.value("seats", 1);
                 sub.is_floating = sd.value("is_floating", false);
                 licenses_.attach_subscription(lic.id, sub);
@@ -158,8 +155,16 @@ public:
         int64_t owner_id = body.value("owner_id", 0LL);
         if (owner_id == 0) return bad_request("owner_id is required");
 
+        std::optional<Timestamp> start_date, end_date, renew_date;
+        if (body.contains("start_date") && !body["start_date"].is_null())
+            start_date = parse_timestamp(body["start_date"].get<std::string>());
+        if (body.contains("end_date") && !body["end_date"].is_null())
+            end_date = parse_timestamp(body["end_date"].get<std::string>());
+        if (body.contains("renew_date") && !body["renew_date"].is_null())
+            renew_date = parse_timestamp(body["renew_date"].get<std::string>());
+
         try {
-            auto a = licenses_.assign(id, owner_type, owner_id);
+            auto a = licenses_.assign(id, owner_type, owner_id, start_date, end_date, renew_date);
             return json_created(assignment_to_json(a));
         } catch (const std::exception& e) {
             return bad_request(std::string("Assignment failed: ") + e.what());

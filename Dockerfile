@@ -36,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-0 \
     libmariadb3 \
     ca-certificates \
+    wget \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -r -s /bin/false appuser
@@ -50,4 +51,3 @@ USER appuser
 EXPOSE 8080
 
 ENTRYPOINT ["./license_server"]
-CMD ["config.yml"]

@@ -1,7 +1,10 @@
 #include "OAuthManager.hpp"
 
 #include <array>
+#include <chrono>
+#include <iostream>
 #include <stdexcept>
+#include <thread>
 
 #include <openssl/rand.h>
 #include <openssl/sha.h>
@@ -13,7 +16,18 @@ namespace license_server {
 
 OAuthManager::OAuthManager(OAuthConfig& cfg) : cfg_(cfg) {
     if (cfg_.authorization_endpoint.empty()) {
-        discover();
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            try {
+                discover();
+                return;
+            } catch (const std::exception& e) {
+                if (attempt == 9) throw;
+                std::cerr << "[oauth] OIDC discovery attempt " << (attempt + 1)
+                          << " failed: " << e.what() << " — retrying in "
+                          << (attempt + 1) << "s\n";
+                std::this_thread::sleep_for(std::chrono::seconds(attempt + 1));
+            }
+        }
     }
 }
 

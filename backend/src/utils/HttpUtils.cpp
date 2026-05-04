@@ -37,6 +37,7 @@ HttpResponse do_request(CurlHandle& h, const std::vector<std::string>& extra_hea
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(h, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
 
     CurlSList headers;
     for (const auto& hdr : extra_headers) headers.append(hdr);

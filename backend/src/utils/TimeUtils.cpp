@@ -1,6 +1,7 @@
 #include "TimeUtils.hpp"
 
 #include <chrono>
+#include <ctime>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -17,7 +18,7 @@ Timestamp from_iso8601(const std::string& s) {
     ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
     if (ss.fail())
         throw std::runtime_error("Invalid ISO 8601 timestamp: " + s);
-    auto tp = std::chrono::system_clock::from_time_t(std::mktime(&tm));
+    auto tp = std::chrono::system_clock::from_time_t(timegm(&tm));
     return tp;
 }
 

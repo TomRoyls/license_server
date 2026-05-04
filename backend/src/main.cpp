@@ -147,6 +147,15 @@ int main(int argc, char* argv[]) {
                 else if (ext == ".svg")   res.set_header("Content-Type", "image/svg+xml");
                 else if (ext == ".ico")   res.set_header("Content-Type", "image/x-icon");
                 else if (ext == ".woff2") res.set_header("Content-Type", "font/woff2");
+                else if (ext == ".json")   res.set_header("Content-Type", "application/json");
+                else if (ext == ".wasm")   res.set_header("Content-Type", "application/wasm");
+                else if (ext == ".map")    res.set_header("Content-Type", "application/json");
+                else if (ext == ".png")    res.set_header("Content-Type", "image/png");
+                else if (ext == ".jpg")    res.set_header("Content-Type", "image/jpeg");
+                else if (ext == ".jpeg")   res.set_header("Content-Type", "image/jpeg");
+                else if (ext == ".webp")   res.set_header("Content-Type", "image/webp");
+                else if (ext == ".webm")   res.set_header("Content-Type", "video/webm");
+                else if (ext == ".webmanifest") res.set_header("Content-Type", "application/manifest+json");
                 else                      res.set_header("Content-Type", "application/octet-stream");
                 res.code = 200;
             } else {

@@ -112,36 +112,41 @@ bool UserService::is_global_admin(const User& user, const std::string& admin_gro
 }
 
 void UserService::sync_groups(int64_t user_id, const std::vector<std::string>& groups) {
+    std::unordered_map<std::string, int64_t> group_map;
+
+    // Query all existing groups in a single pass
     db_.execute([&](auto& conn) {
-        db::GroupMembers gm;
-        conn(sqlpp::delete_from(gm).where(gm.userId == user_id));
+        db::Groups grp;
+        for (const auto& row : conn(sqlpp::select(grp.id, grp.externalId).from(grp)))
+            group_map[std::string(row.externalId)] = row.id;
     });
+
+    // Insert missing groups
     for (const auto& g : groups) {
-        int64_t group_id = 0;
-        db_.execute([&](auto& conn) {
-            db::Groups grp;
-            for (const auto& row : conn(
-                sqlpp::select(grp.id).from(grp).where(grp.externalId == g)))
-                group_id = row.id;
-        });
-        if (group_id == 0) {
+        if (group_map.find(g) == group_map.end()) {
             db_.execute([&](auto& conn) {
                 db::Groups grp;
                 auto res = conn(sqlpp::insert_into(grp).set(
                     grp.externalId = g,
                     grp.name       = g
                 ));
-                group_id = static_cast<int64_t>(res.last_insert_id);
+                group_map[g] = static_cast<int64_t>(res.last_insert_id);
             });
         }
-        db_.execute([&](auto& conn) {
-            db::GroupMembers gm;
-            conn(sqlpp::insert_into(gm).set(
-                gm.userId   = user_id,
-                gm.groupId  = group_id
-            ));
-        });
     }
+
+    // Delete old group memberships and insert new ones
+    db_.execute([&](auto& conn) {
+        db::GroupMembers gm;
+        conn(sqlpp::delete_from(gm).where(gm.userId == user_id));
+
+        for (const auto& g : groups) {
+            conn(sqlpp::insert_into(gm).set(
+                gm.userId  = user_id,
+                gm.groupId = group_map[g]
+            ));
+        }
+    });
 }
 
 }

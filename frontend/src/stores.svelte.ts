@@ -49,6 +49,6 @@ export function canAccessLicenses() {
   return isAdmin();
 }
 
-export function canAccessGroups(groupId?: number) {
-  return isAdmin() || (authState.user?.groups?.some(g => g.id === groupId) ?? false);
+export function canAccessGroups() {
+  return isAdmin() || (authState.user?.groups && authState.user.groups.length > 0);
 }

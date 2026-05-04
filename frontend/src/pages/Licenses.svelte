@@ -351,7 +351,7 @@
               <label>Reset Period</label>
               <select bind:value={formData.reset_period}>
                 <option value="monthly">Monthly</option>
-                <option value="annually">Annually</option>
+                <option value="yearly">Annually</option>
                 <option value="never">Never</option>
               </select>
             </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentRoute, navigate } from './router';
-  import { authState, fetchUser, logout, isAdmin, canAccessApps, canAccessLicenses, canAccessGroups } from './stores.svelte';
+  import { authState, fetchUser, logout, canAccessApps, canAccessLicenses, canAccessGroups } from './stores.svelte';
   import Login from './pages/Login.svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Apps from './pages/Apps.svelte';

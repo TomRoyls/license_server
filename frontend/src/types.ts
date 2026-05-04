@@ -26,7 +26,7 @@ export interface App {
 
 export type LicenseType = 'subscription' | 'perpetual' | 'addon' | 'token' | 'free_quota';
 export type OwnerType = 'user' | 'group';
-export type ResetPeriod = 'monthly' | 'annually' | 'never';
+export type ResetPeriod = 'monthly' | 'yearly' | 'never';
 
 export interface LicenseAssignment {
   id: number;

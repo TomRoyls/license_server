@@ -43,8 +43,14 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new ApiError(response.status, error || 'Request failed');
+    let message = 'Request failed';
+    try {
+      const body = await response.json();
+      message = body.error || body.message || message;
+    } catch {
+      // Response wasn't JSON, use default message
+    }
+    throw new ApiError(response.status, message);
   }
 
   if (response.status === 204 || response.headers.get('content-length') === '0') {

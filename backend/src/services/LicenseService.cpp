@@ -463,16 +463,10 @@ bool LicenseService::consume_tokens(const TokenConsumeRequest& req) {
     bool ok = false;
     db_.execute([&](auto& conn) {
         db::TokenPools tp;
-        int64_t balance = 0;
-        for (const auto& row : conn(
-            sqlpp::select(tp.currentBalance).from(tp).where(tp.licenseId == req.license_id)))
-            balance = row.currentBalance;
-
-        if (balance < req.amount) return;
-
+        // Atomic: only decrement if balance is sufficient
         auto res = conn(sqlpp::update(tp).set(
-            tp.currentBalance = balance - req.amount
-        ).where(tp.licenseId == req.license_id));
+            tp.currentBalance = tp.currentBalance - req.amount
+        ).where(tp.licenseId == req.license_id && tp.currentBalance >= req.amount));
 
         if (res.affected_rows > 0) {
             db::TokenTransactions tt;

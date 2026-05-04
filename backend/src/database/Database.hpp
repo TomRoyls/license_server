@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <variant>
 
@@ -22,6 +23,7 @@ public:
 
     template<typename F>
     auto execute(F&& f) {
+        std::lock_guard lock(db_mutex_);
         return std::visit(std::forward<F>(f), conn_);
     }
 
@@ -34,6 +36,7 @@ private:
     void create_tables_mariadb(MariaDbConnection& conn);
 
     AnyConnection conn_;
+    mutable std::mutex db_mutex_;
 };
 
 }

@@ -36,6 +36,10 @@ std::optional<JwtClaims> JwtVerifier::verify_with_jwks(const std::string& token)
     try {
         auto decoded = jwt::decode(token);
 
+        // Verify the algorithm in the JWT header matches what we expect
+        std::string alg;
+        try { alg = decoded.get_algorithm(); } catch (...) {}
+
         std::string kid;
         try { kid = decoded.get_key_id(); } catch (...) {}
 
@@ -46,6 +50,7 @@ std::optional<JwtClaims> JwtVerifier::verify_with_jwks(const std::string& token)
 
             try {
                 if (k.kty == "RSA" && !k.n.empty() && !k.e.empty()) {
+                    if (!alg.empty() && alg != "RS256") continue;
                     auto pub_key = jwt::helper::create_public_key_from_rsa_components(k.n, k.e);
                     auto verifier = jwt::verify()
                         .allow_algorithm(jwt::algorithm::rs256(pub_key));
@@ -56,6 +61,7 @@ std::optional<JwtClaims> JwtVerifier::verify_with_jwks(const std::string& token)
                     verifier.verify(decoded);
                     return extract_claims(token);
                 } else if (k.kty == "EC" && !k.x.empty() && !k.y.empty()) {
+                    if (!alg.empty() && alg != "ES256") continue;
                     auto pub_key = jwt::helper::create_public_key_from_ec_components(k.crv, k.x, k.y);
                     auto verifier = jwt::verify()
                         .allow_algorithm(jwt::algorithm::es256(pub_key));

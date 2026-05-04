@@ -101,29 +101,28 @@ private:
 inline crow::response unauthorized(const std::string& msg = "Unauthorized") {
     crow::response res(401);
     res.set_header("Content-Type", "application/json");
-    res.body = "{\"error\":\"" + msg + "\"}";
+    res.body = nlohmann::json{{"error", msg}}.dump();
     return res;
 }
-
 
 inline crow::response forbidden(const std::string& msg = "Forbidden") {
     crow::response res(403);
     res.set_header("Content-Type", "application/json");
-    res.body = "{\"error\":\"" + msg + "\"}";
+    res.body = nlohmann::json{{"error", msg}}.dump();
     return res;
 }
 
 inline crow::response not_found(const std::string& msg = "Not found") {
     crow::response res(404);
     res.set_header("Content-Type", "application/json");
-    res.body = "{\"error\":\"" + msg + "\"}";
+    res.body = nlohmann::json{{"error", msg}}.dump();
     return res;
 }
 
 inline crow::response bad_request(const std::string& msg) {
     crow::response res(400);
     res.set_header("Content-Type", "application/json");
-    res.body = "{\"error\":\"" + msg + "\"}";
+    res.body = nlohmann::json{{"error", msg}}.dump();
     return res;
 }
 

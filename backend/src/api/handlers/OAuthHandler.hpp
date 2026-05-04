@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <string>
 #include <unordered_map>
 #include <mutex>
@@ -41,7 +42,11 @@ private:
     UserService&    users_;
     const OAuthConfig& oauth_cfg_;
 
-    std::unordered_map<std::string, PkceChallenge> pending_states_;
+    struct PendingState {
+        PkceChallenge pkce;
+        std::chrono::steady_clock::time_point created_at;
+    };
+    std::unordered_map<std::string, PendingState> pending_states_;
     std::mutex state_mu_;
 };
 

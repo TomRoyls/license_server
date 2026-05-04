@@ -11,7 +11,14 @@ crow::response OAuthHandler::handle_login(const crow::request&) {
     auto pkce = OAuthManager::generate_pkce();
     {
         std::lock_guard lock(state_mu_);
-        pending_states_[pkce.state] = pkce;
+        // Clean up expired states (> 10 minutes old)
+        auto now = std::chrono::steady_clock::now();
+        for (auto it = pending_states_.begin(); it != pending_states_.end(); ) {
+            if (now - it->second.created_at > std::chrono::minutes(10))
+                it = pending_states_.erase(it);
+            else ++it;
+        }
+        pending_states_[pkce.state] = {pkce, now};
     }
     auto url = oauth_.authorization_url(pkce);
     crow::response res(302);
@@ -23,7 +30,14 @@ crow::response OAuthHandler::handle_login_json(const crow::request&) {
     auto pkce = OAuthManager::generate_pkce();
     {
         std::lock_guard lock(state_mu_);
-        pending_states_[pkce.state] = pkce;
+        // Clean up expired states (> 10 minutes old)
+        auto now = std::chrono::steady_clock::now();
+        for (auto it = pending_states_.begin(); it != pending_states_.end(); ) {
+            if (now - it->second.created_at > std::chrono::minutes(10))
+                it = pending_states_.erase(it);
+            else ++it;
+        }
+        pending_states_[pkce.state] = {pkce, now};
     }
     auto url = oauth_.authorization_url(pkce);
     return json_ok({{"redirect_url", url}});
@@ -45,8 +59,8 @@ crow::response OAuthHandler::handle_callback(const crow::request& req) {
         std::lock_guard lock(state_mu_);
         auto it = pending_states_.find(state);
         if (it == pending_states_.end())
-            return bad_request("Invalid state");
-        pkce = it->second;
+            return bad_request("Invalid or expired state");
+        pkce = it->second.pkce;
         pending_states_.erase(it);
     }
 
@@ -57,9 +71,6 @@ crow::response OAuthHandler::handle_callback(const crow::request& req) {
         return bad_request(std::string("Token exchange failed: ") + e.what());
     }
 
-    std::cerr << "[oauth] access_token empty=" << tokens.access_token.empty()
-              << " id_token empty=" << tokens.id_token.empty() << "\n";
-
     // Prefer access_token for claims extraction — it typically carries
     // custom claims (groups, roles) set by the OIDC provider. The id_token
     // often only contains standard OIDC claims (sub, email, etc.).
@@ -68,21 +79,11 @@ crow::response OAuthHandler::handle_callback(const crow::request& req) {
                                          : tokens.access_token;
 
     auto claims = verifier_.verify(token_to_verify);
-    if (!claims) {
-        std::cerr << "[oauth] token verification failed\n";
-        return crow::response(401, "{\"error\":\"Invalid token from IdP\"}");
-    }
-
-    std::cerr << "[oauth] claims.sub=" << claims->sub
-              << " groups.size=" << claims->groups.size() << "\n";
-    for (const auto& g : claims->groups)
-        std::cerr << "[oauth]   group=" << g << "\n";
+    if (!claims)
+        return unauthorized("Invalid token from IdP");
 
     auto user = users_.upsert_from_claims(*claims);
     bool is_admin = users_.is_global_admin(user, oauth_cfg_.admin_group);
-    std::cerr << "[oauth] is_admin=" << is_admin
-              << " admin_group=" << oauth_cfg_.admin_group << "\n";
-
     auto session_id = generate_session_id();
     auto expires = std::chrono::system_clock::now() + std::chrono::hours(8);
     SessionData sd{
@@ -99,7 +100,7 @@ crow::response OAuthHandler::handle_callback(const crow::request& req) {
     res.set_header("Location", "/");
     res.set_header("Set-Cookie",
         "ls_session=" + session_id +
-        "; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800");
+        "; HttpOnly; SameSite=Lax; Secure; Path=/; Max-Age=28800");
     return res;
 }
 
@@ -109,7 +110,7 @@ crow::response OAuthHandler::handle_logout(const crow::request&,
         sessions_.remove(ctx.auth.session_id);
     crow::response res(302);
     res.set_header("Location", "/login");
-    res.set_header("Set-Cookie", "ls_session=; HttpOnly; Path=/; Max-Age=0");
+    res.set_header("Set-Cookie", "ls_session=; HttpOnly; Secure; Path=/; Max-Age=0");
     return res;
 }
 

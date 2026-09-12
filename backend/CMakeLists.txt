@@ -82,7 +82,7 @@ set(DEPENDENCY_CHECK        OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(sqlpp23
     GIT_REPOSITORY https://github.com/rbock/sqlpp23.git
-    GIT_TAG        main
+    GIT_TAG        fe28be1da87232df16bb89f9c19dad7fb375d119
     GIT_SHALLOW    TRUE
 )
 

@@ -34,17 +34,17 @@
   <div class="user-info">
     {#if authState.user}
       <div class="user-card">
-        <h2>{authState.user.name}</h2>
-        <p>{authState.user.email}</p>
+        <h2>{authState.user.name ?? authState.user.external_id}</h2>
+        <p>{authState.user.email ?? '—'}</p>
         {#if authState.user.is_admin}
           <span class="badge admin">Global Admin</span>
         {/if}
-        {#if authState.user.groups && authState.user.groups.length > 0}
+        {#if authState.user.groups.length > 0}
           <div class="groups">
             <strong>Groups:</strong>
             <ul>
               {#each authState.user.groups as group}
-                <li>{group.name}</li>
+                <li>{group}</li>
               {/each}
             </ul>
           </div>

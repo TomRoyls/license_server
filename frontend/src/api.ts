@@ -4,6 +4,7 @@ import type {
   License,
   LicenseAssignment,
   Group,
+  GroupMember,
   LoginResponse,
   CreateAppRequest,
   UpdateAppRequest,
@@ -105,9 +106,9 @@ export const groupsApi = {
   get: (id: number) => request<Group>(`/groups/${id}`),
   create: (data: CreateGroupRequest) =>
     request<Group>('/groups', { method: 'POST', body: JSON.stringify(data) }),
-  getMembers: (id: number) => request<User[]>(`/groups/${id}/members`),
+  getMembers: (id: number) => request<GroupMember[]>(`/groups/${id}/members`),
   assignLicense: (id: number, data: AssignLicenseRequest) =>
-    request<void>(`/groups/${id}/license`, { method: 'POST', body: JSON.stringify(data) }),
+    request<void>(`/groups/${id}/licenses`, { method: 'POST', body: JSON.stringify(data) }),
   delete: (id: number) =>
     request<void>(`/groups/${id}`, { method: 'DELETE' }),
 };

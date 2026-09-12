@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { canAccessGroups } from '../stores.svelte';
   import { groupsApi, licensesApi, ApiError } from '../api';
-  import type { Group, License, User } from '../types';
+  import type { Group, License, GroupMember } from '../types';
 
   let groups = $state<Group[]>([]);
   let loading = $state(true);
@@ -14,7 +14,7 @@
   let showAssignLicenseModal = $state(false);
   let selectedGroup = $state<Group | null>(null);
   let deleteTargetId = $state<number | null>(null);
-  let members = $state<User[]>([]);
+  let members = $state<GroupMember[]>([]);
   let availableLicenses = $state<License[]>([]);
 
   let formData = $state({ external_id: '', name: '' });
@@ -193,7 +193,7 @@
         <ul class="members-list">
           {#each members as member}
             <li>
-              <strong>{member.name}</strong> ({member.email})
+              <strong>{member.name ?? member.external_id}</strong> ({member.email ?? '—'})
             </li>
           {/each}
         </ul>

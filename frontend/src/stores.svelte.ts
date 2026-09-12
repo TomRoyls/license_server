@@ -6,16 +6,13 @@ import type { User } from './types';
 export const authState = $state<{
   user: User | null;
   loading: boolean;
-  error: string | null;
 }>({
   user: null,
   loading: false,
-  error: null,
 });
 
 export async function fetchUser() {
   authState.loading = true;
-  authState.error = null;
   try {
     authState.user = await authApi.getMe();
   } catch (e) {
@@ -49,6 +46,6 @@ export function canAccessLicenses() {
   return isAdmin();
 }
 
-export function canAccessGroups() {
-  return isAdmin() || (authState.user?.groups && authState.user.groups.length > 0);
+export function canAccessGroups(): boolean {
+  return !!(isAdmin() || (authState.user?.groups && authState.user.groups.length > 0));
 }

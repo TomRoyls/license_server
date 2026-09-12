@@ -2,11 +2,19 @@
 
 export interface User {
   id: number;
+  user_id: number;
   external_id: string;
-  email: string;
-  name: string;
+  email: string | null;
+  name: string | null;
   is_admin: boolean;
-  groups?: Group[];
+  groups: string[];
+}
+
+export interface GroupMember {
+  id: number;
+  external_id: string;
+  name: string | null;
+  email: string | null;
 }
 
 export interface Group {

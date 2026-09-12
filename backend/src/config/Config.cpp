@@ -159,6 +159,21 @@ void Config::apply_env_overrides(Config& cfg) {
     cfg.jwt.issuer   = env_or("LS_JWT_ISSUER",   cfg.jwt.issuer);
     cfg.jwt.audience = env_or("LS_JWT_AUDIENCE", cfg.jwt.audience);
     cfg.jwt.secret   = env_or("LS_JWT_SECRET",   cfg.jwt.secret);
+
+    {
+        const char* ks = std::getenv("LS_JWT_KEY_SOURCE");
+        if (ks) {
+            std::string kss(ks);
+            if (kss == "jwks" || kss == "pem_file" || kss == "secret") {
+                if (kss == "pem_file")    cfg.jwt.key_source = JwtKeySource::PemFile;
+                else if (kss == "secret") cfg.jwt.key_source = JwtKeySource::Secret;
+                else                      cfg.jwt.key_source = JwtKeySource::JWKS;
+            } else {
+                std::cerr << "[warn] Invalid LS_JWT_KEY_SOURCE value '" << kss
+                          << "' (expected jwks, pem_file, or secret) — ignoring\n";
+            }
+        }
+    }
 }
 
 Config Config::load(const std::string& file_path) {

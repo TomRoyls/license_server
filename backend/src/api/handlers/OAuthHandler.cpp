@@ -118,12 +118,21 @@ crow::response OAuthHandler::handle_me(const crow::request&,
                                         const AuthMiddleware::context& ctx) {
     if (!ctx.auth.authenticated)
         return unauthorized();
-    return json_ok({
-        {"user_id",      ctx.auth.user_id},
-        {"external_id",  ctx.auth.external_id},
-        {"is_admin",     ctx.auth.is_admin},
-        {"groups",       ctx.auth.groups},
-    });
+
+    nlohmann::json me = {
+        {"user_id",     ctx.auth.user_id},
+        {"external_id", ctx.auth.external_id},
+        {"is_admin",    ctx.auth.is_admin},
+        {"groups",      ctx.auth.groups},
+        {"id",          ctx.auth.user_id},
+        {"email",       nullptr},
+        {"name",        nullptr},
+    };
+    if (auto user = users_.find_by_id(ctx.auth.user_id)) {
+        me["email"] = user->email        ? nlohmann::json(*user->email)        : nlohmann::json(nullptr);
+        me["name"]  = user->display_name ? nlohmann::json(*user->display_name) : nlohmann::json(nullptr);
+    }
+    return json_ok(me);
 }
 
 }

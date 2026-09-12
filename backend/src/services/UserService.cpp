@@ -31,16 +31,28 @@ User UserService::upsert_from_claims(const JwtClaims& claims) {
     }
 
     int64_t new_id = 0;
-    db_.execute([&](auto& conn) {
-        db::Users u;
-        auto result = conn(sqlpp::insert_into(u).set(
-            u.externalId  = claims.sub,
-            u.email       = claims.email,
-            u.displayName = claims.name,
-            u.lastSeenAt  = now_tp
-        ));
-        new_id = static_cast<int64_t>(result.last_insert_id);
-    });
+    try {
+        db_.execute([&](auto& conn) {
+            db::Users u;
+            auto result = conn(sqlpp::insert_into(u).set(
+                u.externalId  = claims.sub,
+                u.email       = claims.email,
+                u.displayName = claims.name,
+                u.lastSeenAt  = now_tp
+            ));
+            new_id = static_cast<int64_t>(result.last_insert_id);
+        });
+    } catch (const std::exception&) {
+        // Lost a race with a concurrent first request (UNIQUE violation) —
+        // return the row the winner created instead of propagating the error.
+        auto winner = find_by_external_id(claims.sub);
+        if (winner) {
+            sync_groups(winner->id, claims.groups);
+            winner->groups = claims.groups;
+            return *winner;
+        }
+        throw;
+    }
     sync_groups(new_id, claims.groups);
 
     User user;

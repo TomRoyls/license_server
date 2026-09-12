@@ -79,6 +79,9 @@ public:
                 if (auto user = users_.find_by_id(session->user_id)) {
                     ctx.auth.groups      = user->groups;
                     ctx.auth.external_id = user->external_id;
+                    // Recompute admin from current groups — the session
+                    // snapshot can be up to 8h stale after a revocation.
+                    ctx.auth.is_admin   = users_.is_global_admin(*user, oauth_cfg_.admin_group);
                 }
                 return;
             }

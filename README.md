@@ -106,10 +106,15 @@ The server exposes a REST API under `/api/v1/`:
 - `GET /api/v1/auth/login` - Initiate OAuth login
 - `GET /api/v1/auth/callback` - OAuth callback endpoint
 - `GET /api/v1/auth/logout` - Logout and clear session
+- `GET /api/v1/auth/me` - Get the current authenticated user
 - `GET /api/v1/apps` - List applications
 - `GET /api/v1/licenses` - List licenses
 - `GET /api/v1/groups` - List groups
-- `GET /api/v1/users` - List users
+- `POST /api/v1/groups/<id>/licenses` - Assign a license to a group
+- `GET /api/v1/check?app=<slug>` - License check for an app. Note: for `free_quota` licenses each granted check consumes one unit of the user's quota — do not poll this endpoint for free-quota-licensed apps.
+- `POST /api/v1/tokens/consume` - Consume tokens (body: `license_id`, `amount` (positive integer), `reason`). Returns 409 when the balance is insufficient.
+- `POST /api/v1/floating/checkout` - Check out a floating seat (body: `license_id`, `ttl_seconds` (1-604800)). Returns 409 when all seats are taken.
+- `POST /api/v1/floating/checkin` - Check in a floating seat (body: `license_id`)
 
 API endpoints require authentication via session cookie or Bearer token.
 
@@ -165,6 +170,16 @@ The frontend dev server proxies API requests to `http://localhost:8080`.
 
 ## Testing
 
+### Full E2E Stack (Docker)
+
+```bash
+docker compose -f tests/docker/docker-compose.test.yml up -d --build
+cd tests/playwright
+npm install
+npx playwright install chromium
+npx playwright test
+```
+
 ### E2E Tests
 
 ```bash
@@ -180,6 +195,7 @@ npx playwright test
 - Use strong, unique secrets for OAuth client and JWT signing
 - Regularly rotate JWT signing keys
 - Set appropriate cookie flags (Secure, HttpOnly, SameSite)
+- Run behind TLS; the session cookie is marked Secure and will not be sent over plain HTTP (browsers exempt http://localhost)
 
 ## License
 

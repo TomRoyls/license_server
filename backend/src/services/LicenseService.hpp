@@ -65,6 +65,10 @@ public:
                                     int64_t user_id,
                                     const std::vector<int64_t>& user_group_ids);
 
+    bool               has_active_assignment(int64_t license_id,
+                                             int64_t user_id,
+                                             const std::vector<int64_t>& group_ids);
+
     bool               consume_tokens(const TokenConsumeRequest& req);
     LicenseCheckResult floating_checkout(const FloatingCheckoutRequest& req);
     bool               floating_checkin(int64_t license_id, int64_t user_id);
@@ -77,6 +81,9 @@ private:
     bool check_subscription(const LicenseObject& lic,
                              const LicenseAssignment& assignment,
                              LicenseCheckResult& out);
+    bool check_perpetual(const LicenseObject& lic,
+                         const LicenseAssignment& assignment,
+                         LicenseCheckResult& out);
     bool check_tokens(const LicenseObject& lic, int64_t user_id,
                       LicenseCheckResult& out);
     bool check_free_quota(const LicenseObject& lic, int64_t user_id,

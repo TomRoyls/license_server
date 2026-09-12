@@ -9,7 +9,6 @@
   import Groups from './pages/Groups.svelte';
 
   let currentRoute = $state(getCurrentRoute().route);
-  let params = $state(getCurrentRoute().params);
 
   let authReady = $state(false);
 
@@ -21,7 +20,6 @@
 
   function handleHashChange() {
     currentRoute = getCurrentRoute().route;
-    params = getCurrentRoute().params;
   }
 </script>
 

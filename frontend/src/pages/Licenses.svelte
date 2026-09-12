@@ -3,7 +3,7 @@
   import { getQueryParam } from '../router';
   import { canAccessLicenses } from '../stores.svelte';
   import { licensesApi, appsApi, groupsApi, ApiError } from '../api';
-  import type { License, App, Group, LicenseType, ResetPeriod, LicenseAssignment } from '../types';
+  import type { License, App, Group, LicenseType, ResetPeriod, LicenseAssignment, CreateLicenseRequest } from '../types';
 
   let licenses = $state<License[]>([]);
   let apps = $state<App[]>([]);
@@ -99,7 +99,7 @@
     }
     saving = true;
     try {
-      const payload: Record<string, unknown> = {
+      const payload: CreateLicenseRequest = {
         name: formData.name,
         license_type: formData.license_type,
         app_ids: formData.app_ids,
@@ -117,7 +117,7 @@
         payload.reset_period = formData.reset_period;
       }
 
-      await licensesApi.create(payload as Parameters<typeof licensesApi.create>[0]);
+      await licensesApi.create(payload);
       showCreateModal = false;
       await loadData();
     } catch (e) {

@@ -1,6 +1,7 @@
 services:
   app:
     build: .
+    init: true
     ports:
       - "8080:8080"
     environment:
@@ -8,7 +9,7 @@ services:
       LS_DB_HOST: db
       LS_DB_PORT: "3306"
       LS_DB_USER: license_server
-      LS_DB_PASSWORD: "${DB_PASSWORD:-changeme}"
+      LS_DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD must be set in .env}"
       LS_DB_NAME: license_server
       LS_OAUTH_DISCOVERY_URL: "${OAUTH_DISCOVERY_URL}"
       LS_OAUTH_CLIENT_ID: "${OAUTH_CLIENT_ID}"
@@ -31,10 +32,10 @@ services:
   db:
     image: mariadb:11
     environment:
-      MARIADB_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:-rootpassword}"
+      MARIADB_ROOT_PASSWORD: "${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD must be set in .env}"
       MARIADB_DATABASE: license_server
       MARIADB_USER: license_server
-      MARIADB_PASSWORD: "${DB_PASSWORD:-changeme}"
+      MARIADB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD must be set in .env}"
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:

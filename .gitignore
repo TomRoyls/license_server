@@ -16,7 +16,6 @@ tests/playwright/playwright-report/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
 
 # IDEs
 .vscode/

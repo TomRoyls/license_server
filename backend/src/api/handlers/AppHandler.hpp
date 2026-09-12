@@ -38,9 +38,16 @@ public:
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded() || !body.contains("slug") || !body.contains("name"))
             return bad_request("Missing slug or name");
+        if (!body["slug"].is_string() || !body["name"].is_string())
+            return bad_request("slug and name must be strings");
         std::optional<std::string> desc;
-        if (body.contains("description")) desc = body["description"].get<std::string>();
-        auto app = apps_.create(body["slug"], body["name"], desc);
+        if (body.contains("description") && !body["description"].is_null()) {
+            if (!body["description"].is_string())
+                return bad_request("description must be a string or null");
+            desc = body["description"].get<std::string>();
+        }
+        auto app = apps_.create(body["slug"].get<std::string>(),
+                                body["name"].get<std::string>(), desc);
         return json_created(app_to_json(app));
     }
 
@@ -56,9 +63,15 @@ public:
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded() || !body.contains("name"))
             return bad_request("Missing name");
+        if (!body["name"].is_string())
+            return bad_request("name must be a string");
         std::optional<std::string> desc;
-        if (body.contains("description")) desc = body["description"].get<std::string>();
-        if (!apps_.update(id, body["name"], desc)) return not_found();
+        if (body.contains("description") && !body["description"].is_null()) {
+            if (!body["description"].is_string())
+                return bad_request("description must be a string or null");
+            desc = body["description"].get<std::string>();
+        }
+        if (!apps_.update(id, body["name"].get<std::string>(), desc)) return not_found();
         auto app = apps_.find_by_id(id);
         return json_ok(app_to_json(*app));
     }

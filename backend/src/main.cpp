@@ -32,10 +32,11 @@
 namespace fs = std::filesystem;
 using namespace license_server;
 
-// Background expiry loop — runs every 60 seconds to clean up stale floating checkouts
+// Background expiry loop — runs every 60 seconds to clean up stale floating
+// checkouts and expired sessions
 static std::atomic<bool> g_running{true};
 
-static void expiry_loop(LicenseService& licenses) {
+static void expiry_loop(LicenseService& licenses, SessionManager& sessions) {
     while (g_running.load(std::memory_order_relaxed)) {
         for (int i = 0; i < 60 && g_running.load(std::memory_order_relaxed); ++i) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -46,13 +47,19 @@ static void expiry_loop(LicenseService& licenses) {
             } catch (const std::exception& e) {
                 std::cerr << "[expiry] " << e.what() << "\n";
             }
+            try {
+                sessions.purge_expired();
+            } catch (const std::exception& e) {
+                std::cerr << "[expiry] " << e.what() << "\n";
+            }
         }
     }
 }
 
 static void print_usage(const char* argv0) {
-    std::cerr << "Usage: " << argv0 << " [config_file]\n"
-              << "  config_file  Path to YAML config file (default: config.yml)\n"
+    std::cerr << "Usage: " << argv0 << " [config_file] [--config config_file]\n"
+              << "  config_file           Path to YAML config file (default: config.yml)\n"
+              << "  --config config_file  Explicit path to YAML config file\n"
               << "\nAll config options can also be set via environment variables.\n"
               << "See config.yml.example for available options.\n";
 }
@@ -60,16 +67,30 @@ static void print_usage(const char* argv0) {
 int main(int argc, char* argv[]) {
     // ── Config ────────────────────────────────────────────────────────────────
     std::string config_path;
-    if (argc == 2) {
-        std::string arg1 = argv[1];
-        if (arg1 == "--help" || arg1 == "-h") {
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
             print_usage(argv[0]);
             return 0;
         }
-        config_path = arg1;
-    } else if (argc > 2) {
-        print_usage(argv[0]);
-        return 1;
+        if (arg == "--config" || arg == "-c") {
+            if (i + 1 >= argc || !config_path.empty()) {
+                print_usage(argv[0]);
+                return 1;
+            }
+            config_path = argv[++i];
+            continue;
+        }
+        if (!arg.empty() && arg[0] == '-') {
+            std::cerr << "Error: unknown option '" << arg << "'\n";
+            print_usage(argv[0]);
+            return 1;
+        }
+        if (!config_path.empty()) {
+            print_usage(argv[0]);
+            return 1;
+        }
+        config_path = arg;
     }
 
     Config cfg;
@@ -92,6 +113,11 @@ int main(int argc, char* argv[]) {
     }
 
     // ── Auth ──────────────────────────────────────────────────────────────────
+    if (cfg.jwt.key_source == JwtKeySource::JWKS
+            && (cfg.jwt.issuer.empty() || cfg.jwt.audience.empty())) {
+        std::cerr << "WARNING: JWT issuer/audience not configured — tokens from any audience will be accepted\n";
+    }
+
     auto jwks = std::make_shared<JwksManager>(cfg.jwt);
 
     JwtVerifier verifier(cfg.jwt, cfg.oauth.groups_claim, jwks);
@@ -106,18 +132,25 @@ int main(int argc, char* argv[]) {
     LicenseService licenses(*db, cfg.free_quota);
 
     // ── Background expiry thread ───────────────────────────────────────────────
-    std::thread expiry_thread(expiry_loop, std::ref(licenses));
+    std::thread expiry_thread(expiry_loop, std::ref(licenses), std::ref(sessions));
 
     // ── Handlers ──────────────────────────────────────────────────────────────
     OAuthHandler       oauth_handler(oauth, verifier, sessions, users, cfg.oauth);
     AppHandler         app_handler(apps);
-    LicenseHandler     lic_handler(licenses);
+    LicenseHandler     lic_handler(licenses, apps);
     GroupHandler       grp_handler(groups, licenses, cfg.oauth);
     LicenseCheckHandler chk_handler(apps, groups, licenses);
 
     // ── Crow app + middleware ─────────────────────────────────────────────────
     AuthMiddleware auth_mw(sessions, verifier, users, cfg.oauth);
     CrowApp crow_app(auth_mw);
+
+    // Uncaught exceptions become JSON 500s — never leak internals to clients
+    crow_app.exception_handler([](crow::response& res) {
+        res.code = 500;
+        res.set_header("Content-Type", "application/json");
+        res.body = nlohmann::json{{"error", "Internal server error"}}.dump();
+    });
 
     // Crow logging: disable noisy request logs in production, keep errors
     if (!cfg.server.debug) {

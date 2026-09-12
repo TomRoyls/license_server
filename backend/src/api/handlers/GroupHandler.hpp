@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iostream>
 
 #include <crow.h>
 #include <nlohmann/json.hpp>
@@ -48,7 +49,12 @@ public:
         REQUIRE_AUTH(ctx);
         auto ms = groups_.members(id);
         nlohmann::json arr = nlohmann::json::array();
-        for (auto& u : ms) arr.push_back({{"id", u.id}, {"external_id", u.external_id}, {"email", u.email.value_or("")}});
+        for (auto& u : ms) arr.push_back({
+            {"id",          u.id},
+            {"external_id", u.external_id},
+            {"email",       u.email ? nlohmann::json(*u.email) : nlohmann::json(nullptr)},
+            {"name",        u.display_name ? nlohmann::json(*u.display_name) : nlohmann::json(nullptr)},
+        });
         return json_ok(arr);
     }
 
@@ -66,6 +72,8 @@ public:
         auto body = nlohmann::json::parse(req.body, nullptr, false);
         if (body.is_discarded() || !body.contains("license_id"))
             return bad_request("Missing license_id");
+        if (!body["license_id"].is_number_integer())
+            return bad_request("license_id must be an integer");
 
         int64_t license_id = body["license_id"].get<int64_t>();
         auto fl = licenses_.find_full_license(license_id);
@@ -73,7 +81,20 @@ public:
 
         try {
             licenses_.assign(license_id, OwnerType::Group, group_id);
-        } catch (const std::exception&) {
+        } catch (const std::exception& e) {
+            std::cerr << "[groups] License assignment failed: " << e.what() << "\n";
+            const std::string msg = e.what();
+            if (msg.find("UNIQUE") != std::string::npos
+                    || msg.find("Duplicate entry") != std::string::npos) {
+                crow::response res(409);
+                res.set_header("Content-Type", "application/json");
+                res.body = nlohmann::json{{"error", "Assignment failed (possibly duplicate)"}}.dump();
+                return res;
+            }
+            if (msg.find("FOREIGN KEY") != std::string::npos
+                    || msg.find("foreign key constraint") != std::string::npos)
+                return bad_request("Referenced license or group does not exist");
+            throw;
         }
         return json_ok({{"message", "License assigned to group"}});
     }
